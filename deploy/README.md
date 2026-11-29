@@ -83,7 +83,7 @@ For a real data call, use the app itself after startup: `curl -s "https://$BUSU_
 ## Notes
 
 - Per-IP limit on `/api/*`: `RATE_LIMIT` requests per minute (default 120, 0 disables). `TRUST_PROXY=1` (set in compose) makes the app use the last `X-Forwarded-For` entry, i.e. the client IP Traefik saw. Without it, every visitor would share Traefik's IP.
-- Only set `TRUST_PROXY=1` behind a proxy that rewrites `X-Forwarded-For` (Traefik at the edge puts the peer it saw as the last entry; the app reads only that one, so entries a client invents are ignored). If the container is reachable without that proxy, anyone can pick their own IP for the limits.
+- This assumes Traefik is the edge: the only hop between the internet and the container. Only set `TRUST_PROXY=1` behind a proxy that rewrites `X-Forwarded-For` (Traefik at the edge puts the peer it saw as the last entry; the app reads only that one, so entries a client invents are ignored). If the container is reachable without that proxy, anyone can pick their own IP for the limits.
 - Request bodies are capped before they are read: 4 KB on `/api/auth/*`, 512 KB on `/api/account`, 1 KB on the rest of `/api/*`; above that, 413 in JSON.
 - Memory limit 384 MB, Node heap 192 MB; logs rotate at 5 MB x 3 files.
 - Every `/api/*` data route needs a session (401 otherwise); `/health`, `/api/auth/*` and the static front stay public. `/api/geocode` forwards typed text to photon.komoot.io, now only for signed-in people.
