@@ -3,9 +3,12 @@ import { createAccountService } from "../src/account/route.ts";
 import { createApp } from "../src/app.ts";
 import { constantTimeEqual, randomCode, randomToken } from "../src/auth/crypto.ts";
 import { SESSION_COOKIE } from "../src/auth/route.ts";
+import { describeLoginConfig, loginConfigFromEnv } from "../src/auth/config.ts";
 import {
+  type AuthLimits,
   CODE_TTL_MS,
   createAuthService,
+  DEFAULT_SESSION_MAX_MS,
   DEFAULT_SESSION_TTL_MS,
   normalizeEmail,
   parseAllowedEmails,
@@ -19,7 +22,17 @@ const EMAIL = "teste@example.com";
 const DAY = 24 * 60 * 60_000;
 
 /** Um app com login, relógio controlado e um "e-mail" que só anota o que enviaria. */
-function setup(opts: { allowed?: string[]; mailer?: Mailer | null; trustProxy?: boolean; sessionTtlMs?: number } = {}) {
+function setup(
+  opts: {
+    allowed?: string[];
+    mailer?: Mailer | null;
+    trustProxy?: boolean;
+    secureCookie?: boolean;
+    sessionTtlMs?: number;
+    sessionMaxMs?: number;
+    limits?: Partial<AuthLimits>;
+  } = {},
+) {
   const clock = { t: 1_700_000_000_000 };
   const sent: { email: string; code: string }[] = [];
   const mailer: Mailer = {
@@ -28,16 +41,24 @@ function setup(opts: { allowed?: string[]; mailer?: Mailer | null; trustProxy?: 
     },
   };
   const store = createMemoryDocStore();
+  const logs: string[] = [];
   const service = createAuthService({
     store,
     mailer: opts.mailer === undefined ? mailer : opts.mailer,
     now: () => clock.t,
-    log: () => undefined,
+    log: (line) => logs.push(line),
     ...(opts.allowed ? { allowedEmails: opts.allowed } : {}),
     ...(opts.sessionTtlMs ? { sessionTtlMs: opts.sessionTtlMs } : {}),
+    ...(opts.sessionMaxMs ? { sessionMaxMs: opts.sessionMaxMs } : {}),
+    ...(opts.limits ? { limits: opts.limits } : {}),
   });
   const app = createApp({
-    auth: { service, trustProxy: opts.trustProxy === true, remoteAddress: () => "10.0.0.1" },
+    auth: {
+      service,
+      trustProxy: opts.trustProxy === true,
+      secureCookie: opts.secureCookie === true,
+      remoteAddress: () => "10.0.0.1",
+    },
     accounts: createAccountService(store, () => clock.t),
   });
   const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
@@ -56,7 +77,7 @@ function setup(opts: { allowed?: string[]; mailer?: Mailer | null; trustProxy?: 
     expect(res.status).toBe(200);
     return cookieOf(res);
   }
-  return { app, clock, sent, store, service, post, get, lastCode, login };
+  return { app, clock, sent, logs, store, service, post, get, lastCode, login };
 }
 
 function cookieOf(res: Response): string {
@@ -204,13 +225,16 @@ describe("verificação do código", () => {
     expect((await s.post("/api/auth/verify", { email: EMAIL, code: s.lastCode() })).status).toBe(200);
   });
 
-  it("depois de 5 tentativas erradas, nem o código certo entra", async () => {
+  it("depois de 5 tentativas erradas, nem o código certo entra (nem depois do bloqueio)", async () => {
     const s = setup();
     await s.post("/api/auth/request", { email: EMAIL });
     const wrong = s.lastCode() === "111111" ? "222222" : "111111";
     for (let i = 0; i < 5; i++) {
       expect((await s.post("/api/auth/verify", { email: EMAIL, code: wrong })).status).toBe(400);
     }
+    // agora o e-mail está bloqueado (429); passado o bloqueio, o código antigo também já morreu
+    expect((await s.post("/api/auth/verify", { email: EMAIL, code: s.lastCode() })).status).toBe(429);
+    s.clock.t += 15 * 60_000;
     expect((await s.post("/api/auth/verify", { email: EMAIL, code: s.lastCode() })).status).toBe(400);
   });
 
@@ -243,6 +267,123 @@ describe("verificação do código", () => {
   });
 });
 
+describe("falhas por e-mail (atravessam a troca de código)", () => {
+  const MIN = 60_000;
+  const wrongFor = (code: string) => (code === "111111" ? "222222" : "111111");
+
+  it("pedir código novo não zera: a quinta falha na janela bloqueia por 15 minutos", async () => {
+    const s = setup();
+    await s.post("/api/auth/request", { email: EMAIL });
+    for (let i = 0; i < 4; i++) {
+      expect((await s.post("/api/auth/verify", { email: EMAIL, code: wrongFor(s.lastCode()) })).status).toBe(400);
+    }
+    // código novo: o contador por código zera, o por e-mail não
+    s.clock.t += RESEND_WAIT_MS;
+    await s.post("/api/auth/request", { email: EMAIL });
+    expect((await s.post("/api/auth/verify", { email: EMAIL, code: wrongFor(s.lastCode()) })).status).toBe(400);
+    // bloqueado: nem o código certo do pedido novo entra, e a resposta diz quanto esperar
+    s.clock.t += RESEND_WAIT_MS;
+    await s.post("/api/auth/request", { email: EMAIL });
+    const locked = await s.post("/api/auth/verify", { email: EMAIL, code: s.lastCode() });
+    expect(locked.status).toBe(429);
+    const wait = Number(locked.headers.get("retry-after"));
+    expect(wait).toBeGreaterThan(12 * 60);
+    expect(wait).toBeLessThanOrEqual(15 * 60);
+    expect(s.logs.join("\n")).toMatch(/t\*\*\*@example\.com bloqueado por 15 min/);
+    expect(s.logs.join("\n")).not.toContain(EMAIL);
+    // passado o bloqueio, um código novo entra
+    s.clock.t += wait * 1000;
+    await s.post("/api/auth/request", { email: EMAIL });
+    expect((await s.post("/api/auth/verify", { email: EMAIL, code: s.lastCode() })).status).toBe(200);
+  });
+
+  it("cada bloqueio seguinte dobra, até o teto; entrar zera tudo", async () => {
+    const s = setup({ limits: { maxLockMs: 60 * MIN } });
+    const failFive = async () => {
+      for (let i = 0; i < 5; i++) await s.post("/api/auth/verify", { email: EMAIL, code: "000000" });
+    };
+    const lockSeconds = async () => Number((await s.post("/api/auth/verify", { email: EMAIL, code: "000000" })).headers.get("retry-after"));
+    await failFive();
+    expect(await lockSeconds()).toBe(15 * 60);
+    s.clock.t += 15 * MIN;
+    await failFive();
+    expect(await lockSeconds()).toBe(30 * 60);
+    s.clock.t += 30 * MIN;
+    await failFive();
+    expect(await lockSeconds()).toBe(60 * 60);
+    s.clock.t += 60 * MIN;
+    await failFive();
+    expect(await lockSeconds()).toBe(60 * 60); // teto
+    s.clock.t += 60 * MIN;
+    // login bem-sucedido zera o histórico: o próximo bloqueio volta a 15 minutos
+    await s.login();
+    await failFive();
+    expect(await lockSeconds()).toBe(15 * 60);
+  });
+
+  it("falhas espalhadas além da janela não bloqueiam", async () => {
+    const s = setup();
+    for (let i = 0; i < 8; i++) {
+      expect((await s.post("/api/auth/verify", { email: EMAIL, code: "000000" })).status).toBe(400);
+      s.clock.t += 4 * MIN; // 4 falhas por janela de 15 minutos, no máximo
+    }
+  });
+
+  it("o bloqueio é igual para e-mail fora da lista: a resposta não revela quem pode entrar", async () => {
+    const s = setup({ allowed: ["dona@example.com"] });
+    const run = async (email: string) => {
+      await s.post("/api/auth/request", { email });
+      const statuses: number[] = [];
+      for (let i = 0; i < 6; i++) statuses.push((await s.post("/api/auth/verify", { email, code: "000000" })).status);
+      return statuses;
+    };
+    const inside = await run("dona@example.com");
+    const outside = await run("outra@example.com");
+    expect(inside).toEqual([400, 400, 400, 400, 400, 429]);
+    expect(outside).toEqual(inside);
+  });
+
+  it("o bloqueio de um e-mail não atinge outro", async () => {
+    const s = setup();
+    for (let i = 0; i < 5; i++) await s.post("/api/auth/verify", { email: "alvo@example.com", code: "000000" });
+    expect((await s.post("/api/auth/verify", { email: "alvo@example.com", code: "000000" })).status).toBe(429);
+    await s.login("outra@example.com");
+  });
+});
+
+describe("teto global de códigos por hora", () => {
+  it("acima do teto, a resposta é a mesma, nenhum e-mail sai e o registro conta", async () => {
+    const s = setup({ limits: { codesPerHour: 3 } });
+    const answers: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const res = await s.post("/api/auth/request", { email: `p${i}@example.com` });
+      expect(res.status).toBe(200);
+      answers.push(await res.text());
+    }
+    expect(new Set(answers).size).toBe(1);
+    expect(s.sent.map((m) => m.email)).toEqual(["p0@example.com", "p1@example.com", "p2@example.com"]);
+    // uma linha só quando o teto é atingido, com o destinatário mascarado
+    const capLines = s.logs.filter((l) => l.includes("teto de 3 códigos por hora"));
+    expect(capLines).toHaveLength(1);
+    expect(capLines[0]).toContain("p***@example.com");
+    // quem ficou sem e-mail também não tem código válido
+    expect((await s.post("/api/auth/verify", { email: "p3@example.com", code: "000000" })).status).toBe(400);
+
+    // na hora seguinte volta a enviar, e o registro resume quantos ficaram sem envio
+    s.clock.t += 60 * 60_000;
+    expect((await s.post("/api/auth/request", { email: "p9@example.com" })).status).toBe(200);
+    expect(s.sent.at(-1)!.email).toBe("p9@example.com");
+    expect(s.logs.some((l) => /2 pedido\(s\) de código ficaram sem envio/.test(l))).toBe(true);
+  });
+
+  it("e-mail fora da lista não gasta o teto", async () => {
+    const s = setup({ allowed: ["dona@example.com"], limits: { codesPerHour: 1 } });
+    await s.post("/api/auth/request", { email: "outra@example.com" });
+    await s.post("/api/auth/request", { email: "dona@example.com" });
+    expect(s.sent.map((m) => m.email)).toEqual(["dona@example.com"]);
+  });
+});
+
 describe("sessão", () => {
   it("me devolve o e-mail com sessão e 401 sem", async () => {
     const s = setup();
@@ -266,6 +407,41 @@ describe("sessão", () => {
     s.clock.t += DEFAULT_SESSION_TTL_MS - 1;
     expect((await s.get("/api/account", cookie)).status).toBe(200);
     s.clock.t += DEFAULT_SESSION_TTL_MS;
+    expect((await s.get("/api/auth/me", cookie)).status).toBe(401);
+  });
+
+  it("teto absoluto: mesmo em uso, a sessão morre 1 ano depois de criada", async () => {
+    const s = setup();
+    const cookie = await s.login();
+    // usada a cada 30 dias: segue viva até perto do teto
+    let used = 0;
+    while (used + 30 * DAY < DEFAULT_SESSION_MAX_MS) {
+      s.clock.t += 30 * DAY;
+      used += 30 * DAY;
+      expect((await s.get("/api/auth/me", cookie)).status).toBe(200);
+    }
+    // perto do teto, o cookie não promete mais do que falta
+    const res = await s.get("/api/auth/me", cookie);
+    const maxAge = Number(/Max-Age=(\d+)/.exec(res.headers.get("set-cookie") ?? "")![1]);
+    expect(maxAge).toBe(Math.floor((DEFAULT_SESSION_MAX_MS - used) / 1000));
+    expect(maxAge).toBeLessThan(DEFAULT_SESSION_TTL_MS / 1000);
+    s.clock.t += DEFAULT_SESSION_MAX_MS - used - 1;
+    expect((await s.get("/api/auth/me", cookie)).status).toBe(200);
+    s.clock.t += 1;
+    expect((await s.get("/api/auth/me", cookie)).status).toBe(401);
+  });
+
+  it("o teto é configurável e vale também para sessão lida do disco", async () => {
+    const s = setup({ sessionMaxMs: 10 * DAY });
+    const cookie = await s.login();
+    const first = await s.get("/api/auth/me", cookie);
+    expect(first.headers.get("set-cookie")).toMatch(new RegExp(`Max-Age=${(10 * DAY) / 1000}`));
+    await s.service.flush();
+    s.clock.t += 9 * DAY;
+    expect((await s.get("/api/auth/me", cookie)).status).toBe(200);
+    s.clock.t += DAY;
+    const reborn = createAuthService({ store: s.store, mailer: null, now: () => s.clock.t, sessionMaxMs: 10 * DAY });
+    expect(await reborn.authenticate(cookie.split("=")[1])).toBeNull();
     expect((await s.get("/api/auth/me", cookie)).status).toBe(401);
   });
 
@@ -317,6 +493,16 @@ describe("sessão", () => {
     await proxied.post("/api/auth/request", { email: EMAIL });
     const c = await proxied.post("/api/auth/verify", { email: EMAIL, code: proxied.lastCode() }, { "x-forwarded-proto": "https" });
     expect(c.headers.get("set-cookie")).toMatch(/Secure/i);
+  });
+
+  it("em produção (secureCookie), Secure sempre, sem depender de X-Forwarded-Proto", async () => {
+    const s = setup({ secureCookie: true });
+    await s.post("/api/auth/request", { email: EMAIL });
+    const res = await s.post("/api/auth/verify", { email: EMAIL, code: s.lastCode() });
+    expect(res.headers.get("set-cookie")).toMatch(/Secure/i);
+    const cookie = cookieOf(res);
+    expect((await s.get("/api/auth/me", cookie)).headers.get("set-cookie")).toMatch(/Secure/i);
+    expect((await s.post("/api/auth/logout", {}, { cookie })).headers.get("set-cookie")).toMatch(/Secure/i);
   });
 });
 
@@ -409,6 +595,72 @@ describe("CSRF: pedido que muda algo precisa vir do próprio app", () => {
       body: "email=teste%40example.com",
     });
     expect(res.status).toBe(400);
+  });
+});
+
+describe("configuração do login (variáveis de ambiente)", () => {
+  const PROD = { NODE_ENV: "production" };
+
+  it("produção sem lista e sem AUTH_OPEN_SIGNUP: recusa subir, com mensagem clara", () => {
+    for (const list of [undefined, "", " , "]) {
+      const result = loginConfigFromEnv({ ...PROD, AUTH_ALLOWED_EMAILS: list });
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.error).toMatch(/recuso subir/);
+        expect(result.error).toContain("AUTH_ALLOWED_EMAILS");
+        expect(result.error).toContain("AUTH_OPEN_SIGNUP=1");
+      }
+    }
+    expect(loginConfigFromEnv({ ...PROD, AUTH_OPEN_SIGNUP: "true" }).ok).toBe(false); // só "1" vale
+  });
+
+  it("produção com lista, ou com AUTH_OPEN_SIGNUP=1, sobe", () => {
+    const listed = loginConfigFromEnv({ ...PROD, AUTH_ALLOWED_EMAILS: "A@example.com" });
+    expect(listed).toMatchObject({ ok: true, config: { allowedEmails: ["a@example.com"], openSignup: false } });
+    const open = loginConfigFromEnv({ ...PROD, AUTH_OPEN_SIGNUP: "1" });
+    expect(open).toMatchObject({ ok: true, config: { allowedEmails: [], openSignup: true } });
+    if (open.ok) expect(describeLoginConfig(open.config)).toContain("AUTH_OPEN_SIGNUP=1");
+  });
+
+  it("fora de produção, lista vazia continua aceita", () => {
+    expect(loginConfigFromEnv({})).toMatchObject({ ok: true, config: { openSignup: true, production: false } });
+  });
+
+  it("o código só vai ao registro com AUTH_DEV_LOG_CODES=1, e nunca em produção", () => {
+    // sem chave e sem a opção: não sai (o pedido de código responde 503)
+    expect(loginConfigFromEnv({})).toMatchObject({ ok: true, config: { delivery: { kind: "none" } } });
+    expect(loginConfigFromEnv({ NODE_ENV: "development" })).toMatchObject({ ok: true, config: { delivery: { kind: "none" } } });
+    expect(loginConfigFromEnv({ AUTH_DEV_LOG_CODES: "1" })).toMatchObject({ ok: true, config: { delivery: { kind: "log" } } });
+    const prod = loginConfigFromEnv({ ...PROD, AUTH_ALLOWED_EMAILS: "a@example.com", AUTH_DEV_LOG_CODES: "1" });
+    expect(prod.ok).toBe(false);
+    if (!prod.ok) expect(prod.error).toContain("AUTH_DEV_LOG_CODES");
+    // com chave e caixa, o e-mail vence
+    expect(
+      loginConfigFromEnv({ AUTH_DEV_LOG_CODES: "1", HOSTINGER_MAIL_API_KEY: "k", MAIL_FROM: "busu@example.com" }),
+    ).toMatchObject({ ok: true, config: { delivery: { kind: "hostinger", apiKey: "k", from: "busu@example.com" } } });
+    const none = loginConfigFromEnv({ ...PROD, AUTH_ALLOWED_EMAILS: "a@example.com" });
+    if (none.ok) expect(describeLoginConfig(none.config)).toMatch(/LOGIN INDISPONÍVEL/);
+  });
+
+  it("cookie Secure fixo só em produção", () => {
+    expect(loginConfigFromEnv({ ...PROD, AUTH_OPEN_SIGNUP: "1" })).toMatchObject({ ok: true, config: { secureCookie: true } });
+    expect(loginConfigFromEnv({})).toMatchObject({ ok: true, config: { secureCookie: false } });
+  });
+
+  it("teto de códigos por hora e validade da sessão, com padrões", () => {
+    expect(loginConfigFromEnv({})).toMatchObject({
+      ok: true,
+      config: { codesPerHour: 30, sessionTtlMs: 60 * DAY, sessionMaxMs: 365 * DAY },
+    });
+    expect(
+      loginConfigFromEnv({ AUTH_MAX_CODES_PER_HOUR: "5", SESSION_TTL_DAYS: "7", SESSION_MAX_DAYS: "30" }),
+    ).toMatchObject({ ok: true, config: { codesPerHour: 5, sessionTtlMs: 7 * DAY, sessionMaxMs: 30 * DAY } });
+    for (const bad of ["0", "-3", "abc", ""]) {
+      expect(loginConfigFromEnv({ AUTH_MAX_CODES_PER_HOUR: bad, SESSION_MAX_DAYS: bad })).toMatchObject({
+        ok: true,
+        config: { codesPerHour: 30, sessionMaxMs: 365 * DAY },
+      });
+    }
   });
 });
 

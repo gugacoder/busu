@@ -73,7 +73,10 @@ describe("envio pela Hostinger Mail API (servidor falso)", () => {
     expect(Object.keys(body).sort()).toEqual(["displayName", "subject", "text", "to"]);
     expect(body["to"]).toEqual(["teste@example.com"]);
     expect(body["displayName"]).toBe("Busu");
+    // o código abre o assunto (lido na notificação do celular); o corpo traz o código e a validade
+    expect(body["subject"]).toBe("123456 é o seu código do Busu");
     expect(body["text"]).toContain("123456");
+    expect(body["text"]).toContain("10 minutos");
 
     // o registro: só status e destinatário mascarado
     expect(logs).toEqual(["e-mail de login: status 204 para t***@example.com"]);

@@ -23,16 +23,22 @@ The app asks for an e-mail and sends a 6-digit code; there is no password. Put t
 ```sh
 HOSTINGER_MAIL_API_KEY=...            # Hostinger Mail API key
 MAIL_FROM=busu@example.com            # a mailbox that key owns; the code is sent from it
-AUTH_ALLOWED_EMAILS=a@example.com,b@example.com   # who may sign in (case-insensitive); empty = anyone
+AUTH_ALLOWED_EMAILS=a@example.com,b@example.com   # who may sign in (case-insensitive); REQUIRED, see below
 # optional
+# AUTH_OPEN_SIGNUP=1              # accept an empty AUTH_ALLOWED_EMAILS: any e-mail may sign in
+# AUTH_MAX_CODES_PER_HOUR=30      # codes sent per hour, all e-mails together
 # MAIL_API_BASE=https://api.mail.hostinger.com
-# SESSION_TTL_DAYS=60
+# SESSION_TTL_DAYS=60             # a session ends after this many days without use...
+# SESSION_MAX_DAYS=365            # ...and always this many days after sign-in, even in use
 ```
 
-- Without `HOSTINGER_MAIL_API_KEY` or `MAIL_FROM` the app still starts, but asking for a code answers 503 "Login indisponível: envio de e-mail não configurado." The startup log says so. In production the code is never written to the log.
+- **The app refuses to start** (exit code 1, `docker compose logs busu` says `recuso subir: AUTH_ALLOWED_EMAILS está vazia em produção...`) when `AUTH_ALLOWED_EMAILS` is empty, unless `AUTH_OPEN_SIGNUP=1` is set on purpose. An open list lets anyone use the app to send codes to other people's mailboxes. It also refuses `AUTH_DEV_LOG_CODES=1` (a development switch that writes codes to the log).
+
+- Without `HOSTINGER_MAIL_API_KEY` or `MAIL_FROM` the app still starts, but asking for a code answers 503 "Login indisponível: envio de e-mail não configurado." The startup log says so. The code is never written to the log in production.
+- At most `AUTH_MAX_CODES_PER_HOUR` codes (default 30) are sent per hour, all e-mails together. Above that, the answer is the same `{"ok":true}` but no e-mail goes out; the log says `login: teto de 30 códigos por hora atingido...` once, and how many requests went unsent when the hour turns.
 - If the key does not own the `MAIL_FROM` mailbox, sending fails; the log shows `e-mail de login: falhou para t***@example.com (...)`. The log only ever has the status and the masked recipient.
 - The answer to "send me a code" is the same whether or not the e-mail is on the list, so the list cannot be probed. For the same reason the app does not wait for the mail service: a failed send shows only in the log.
-- The session cookie is `HttpOnly; SameSite=Lax; Secure` (Secure because Traefik sets `X-Forwarded-Proto: https` and `TRUST_PROXY=1`). State-changing requests must carry an `Origin` equal to the public host, so keep Traefik forwarding the `Host` header unchanged (its default).
+- The session cookie is `HttpOnly; SameSite=Lax; Secure`. With `NODE_ENV=production` (set in the image) `Secure` is always on, whatever the request headers say. A session lasts `SESSION_TTL_DAYS` without use and never more than `SESSION_MAX_DAYS` after sign-in (the cookie's `Max-Age` respects both). State-changing requests must carry an `Origin` equal to the public host, so keep Traefik forwarding the `Host` header unchanged (its default).
 
 ## Switch to the final domain
 
@@ -76,7 +82,9 @@ For a real data call, use the app itself after startup: `curl -s "https://$BUSU_
 
 ## Notes
 
-- Per-IP limit on `/api/*`: `RATE_LIMIT` requests per minute (default 120, 0 disables). `TRUST_PROXY=1` (set in compose) makes the app use the last `X-Forwarded-For` entry, i.e. the client IP Traefik saw. Without it, every visitor would share Traefik's IP. Do not set it if the container is reachable without Traefik.
+- Per-IP limit on `/api/*`: `RATE_LIMIT` requests per minute (default 120, 0 disables). `TRUST_PROXY=1` (set in compose) makes the app use the last `X-Forwarded-For` entry, i.e. the client IP Traefik saw. Without it, every visitor would share Traefik's IP.
+- Only set `TRUST_PROXY=1` behind a proxy that rewrites `X-Forwarded-For` (Traefik at the edge puts the peer it saw as the last entry; the app reads only that one, so entries a client invents are ignored). If the container is reachable without that proxy, anyone can pick their own IP for the limits.
+- Request bodies are capped before they are read: 4 KB on `/api/auth/*`, 512 KB on `/api/account`, 1 KB on the rest of `/api/*`; above that, 413 in JSON.
 - Memory limit 384 MB, Node heap 192 MB; logs rotate at 5 MB x 3 files.
 - Every `/api/*` data route needs a session (401 otherwise); `/health`, `/api/auth/*` and the static front stay public. `/api/geocode` forwards typed text to photon.komoot.io, now only for signed-in people.
-- Sign-in limits (in memory, reset on restart): one code per e-mail per minute, 5 per e-mail and 10 per IP every 15 minutes; a code lasts 10 minutes and 5 attempts; 30 code attempts per IP every 15 minutes. Pending codes live only in memory, so a restart invalidates codes not yet used (sessions survive).
+- Sign-in limits (in memory, reset on restart): one code per e-mail per minute, 5 per e-mail and 10 per IP every 15 minutes, and `AUTH_MAX_CODES_PER_HOUR` in total; a code lasts 10 minutes and 5 attempts; 30 code attempts per IP every 15 minutes. Wrong codes also count per e-mail, across new codes: 5 in 15 minutes lock that e-mail for 15 minutes, each further lock doubles (up to 4 hours), and a successful sign-in clears it. The lock looks the same for e-mails on and off the list. Pending codes live only in memory, so a restart invalidates codes not yet used (sessions survive).

@@ -11,10 +11,13 @@ export function maskEmail(email: string): string {
   return `${email[0]}***${email.slice(at)}`;
 }
 
-/** O assunto e o texto do e-mail, num lugar só. */
+/**
+ * O assunto e o texto do e-mail, num lugar só. O código abre o assunto: a notificação do celular mostra
+ * o assunto (às vezes cortado), e assim dá para ler o código sem abrir o e-mail.
+ */
 export function loginCodeMessage(code: string): { subject: string; text: string } {
   return {
-    subject: `Seu código do Busu: ${code}`,
+    subject: `${code} é o seu código do Busu`,
     text: [
       `Seu código para entrar no Busu é ${code}.`,
       "",
@@ -26,12 +29,12 @@ export function loginCodeMessage(code: string): { subject: string; text: string 
 
 /**
  * Só para desenvolvimento: em vez de enviar, escreve o código no registro do servidor.
- * Nunca use em produção (node.ts não o cria com NODE_ENV=production).
+ * node.ts só o cria com AUTH_DEV_LOG_CODES=1, e recusa subir com essa opção em produção.
  */
 export function createLogMailer(log: (line: string) => void = console.log): Mailer {
   return {
     async sendLoginCode(email, code) {
-      log(`login (sem envio de e-mail configurado): código de ${email}: ${code}`);
+      log(`login (AUTH_DEV_LOG_CODES=1, sem envio de e-mail): código de ${email}: ${code}`);
     },
   };
 }

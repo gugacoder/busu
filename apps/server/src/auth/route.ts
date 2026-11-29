@@ -1,7 +1,9 @@
 /**
  * Rotas de login (`/api/auth/*`), a guarda de sessão das outras rotas `/api/*` e a proteção contra
- * pedido forjado de outro site (CSRF). O cookie é `HttpOnly; SameSite=Lax; Path=/`, e `Secure` quando
- * o pedido chegou por HTTPS (direto, ou pelo proxy de confiança via `X-Forwarded-Proto`).
+ * pedido forjado de outro site (CSRF). O cookie é `HttpOnly; SameSite=Lax; Path=/`; `Secure` sempre em
+ * produção (`secureCookie`), e fora dela quando o pedido chegou por HTTPS (direto, ou pelo proxy de
+ * confiança via `X-Forwarded-Proto`), para http://127.0.0.1 seguir funcionando em desenvolvimento.
+ * O limite de tamanho do corpo fica antes de tudo isto (body-limit.ts, em createApp).
  */
 
 import type { Context, Hono, MiddlewareHandler } from "hono";
@@ -15,6 +17,8 @@ export interface AuthRouteOptions {
   service: AuthService;
   /** Acredita em `X-Forwarded-For`/`-Proto`/`-Host` (só atrás de um proxy de confiança). */
   trustProxy?: boolean;
+  /** Cookie sempre `Secure`, sem olhar o pedido (produção). */
+  secureCookie?: boolean;
   remoteAddress?: (c: Context) => string | undefined;
 }
 
@@ -84,18 +88,20 @@ async function readJsonBody(c: Context): Promise<Record<string, unknown> | null>
 export function registerAuth(app: Hono, options: AuthRouteOptions): void {
   const { service } = options;
   const trustProxy = options.trustProxy === true;
+  const secureOf = (c: Context) => options.secureCookie === true || isHttps(c, trustProxy);
   const ipOf = (c: Context) => clientIp(c, { trustProxy, ...(options.remoteAddress ? { remoteAddress: options.remoteAddress } : {}) });
 
-  const issueCookie = (c: Context, token: string) =>
+  /** `expiresInMs`: quanto falta para a sessão vencer, já com o teto absoluto (o cookie não passa dele). */
+  const issueCookie = (c: Context, token: string, expiresInMs: number) =>
     setCookie(c, SESSION_COOKIE, token, {
       httpOnly: true,
       sameSite: "Lax",
       path: "/",
-      secure: isHttps(c, trustProxy),
+      secure: secureOf(c),
       // o navegador corta em 400 dias; a validade que conta é a do servidor
-      maxAge: Math.min(Math.floor(service.sessionTtlMs / 1000), 400 * 24 * 60 * 60),
+      maxAge: Math.max(0, Math.min(Math.floor(expiresInMs / 1000), 400 * 24 * 60 * 60)),
     });
-  const clearCookie = (c: Context) => deleteCookie(c, SESSION_COOKIE, { path: "/", secure: isHttps(c, trustProxy) });
+  const clearCookie = (c: Context) => deleteCookie(c, SESSION_COOKIE, { path: "/", secure: secureOf(c) });
 
   // nada de /api/* fica em cache de navegador, proxy ou service worker
   app.use("/api/*", async (c, next) => {
@@ -125,7 +131,7 @@ export function registerAuth(app: Hono, options: AuthRouteOptions): void {
     }
     const result = await service.verifyCode(email, code, ipOf(c));
     if (result.ok) {
-      issueCookie(c, result.token);
+      issueCookie(c, result.token, result.expiresInMs);
       return c.json({ email: result.email });
     }
     if (result.reason === "limited") {
@@ -142,7 +148,7 @@ export function registerAuth(app: Hono, options: AuthRouteOptions): void {
     const token = getCookie(c, SESSION_COOKIE);
     const session = await service.authenticate(token);
     if (!session || !token) return c.json<AuthErrorResponse>({ error: "Entre para continuar." }, 401);
-    issueCookie(c, token); // abrir o app renova também a validade do cookie
+    issueCookie(c, token, session.expiresInMs); // abrir o app renova também a validade do cookie
     return c.json({ email: session.email });
   });
 
@@ -158,7 +164,7 @@ export function registerAuth(app: Hono, options: AuthRouteOptions): void {
     const token = getCookie(c, SESSION_COOKIE);
     const session = await service.authenticate(token);
     if (!session || !token) return c.json<AuthErrorResponse>({ error: "Entre para continuar." }, 401);
-    if (session.renewed) issueCookie(c, token);
+    if (session.renewed) issueCookie(c, token, session.expiresInMs);
     c.set("accountEmail", session.email);
     return next();
   });

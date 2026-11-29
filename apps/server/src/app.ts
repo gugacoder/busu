@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { type AccountService, registerAccountRoutes } from "./account/route.ts";
 import { type AuthRouteOptions, registerAuth } from "./auth/route.ts";
+import { createApiBodyLimit } from "./body-limit.ts";
 import { registerGeocodeRoute } from "./geocode/route.ts";
 import { registerJourneyRoute } from "./journeys/route.ts";
 import type { JourneyService } from "./journeys/service.ts";
@@ -32,6 +33,8 @@ export function createApp(options: AppOptions = {}): Hono {
   const app = new Hono();
   app.get("/health", (c) => c.json({ ok: true }));
   if (options.rateLimit) app.use("/api/*", createRateLimit(options.rateLimit));
+  // antes da guarda de CSRF e de qualquer rota que leia o corpo
+  app.use("/api/*", createApiBodyLimit());
   if (options.auth) {
     registerAuth(app, options.auth);
     if (options.accounts) registerAccountRoutes(app, options.accounts);

@@ -6,7 +6,8 @@ import { getConnInfo } from "@hono/node-server/conninfo";
 import { createAccountService } from "./account/route.ts";
 import { createApp } from "./app.ts";
 import { createFileDocStore } from "./auth/file-store.ts";
-import { createAuthService, parseAllowedEmails } from "./auth/service.ts";
+import { describeLoginConfig, loginConfigFromEnv } from "./auth/config.ts";
+import { createAuthService } from "./auth/service.ts";
 import { createHostingerMailer } from "./mail/hostinger.ts";
 import { createLogMailer, type Mailer } from "./mail/mailer.ts";
 import { mountStatic } from "./static.ts";
@@ -18,6 +19,15 @@ import { createPlaceService } from "./places/service.ts";
 import { loadTripLinesFromCache } from "./places/trip-lines.ts";
 import { createMobilibusHttp, createMobilibusRawApi, createMobilibusSource } from "./source/mobilibus/index.ts";
 import { createPhotonGeocoder, createPhotonHttp } from "./source/photon/index.ts";
+
+// A configuração do login é conferida antes de tudo: em produção, sem lista de quem entra (e sem
+// AUTH_OPEN_SIGNUP=1) ou com AUTH_DEV_LOG_CODES=1, o servidor recusa subir.
+const login = loginConfigFromEnv(process.env);
+if (!login.ok) {
+  console.error(`busu server: ${login.error}`);
+  process.exit(1);
+}
+const loginConfig = login.config;
 
 const port = Number(process.env["PORT"] ?? 8787);
 const hostname = process.env["HOST"] || "127.0.0.1";
@@ -49,38 +59,35 @@ const geocoder = createPhotonGeocoder({ http: createPhotonHttp() });
 const rateLimitPerMin = Number(process.env["RATE_LIMIT"] ?? 120);
 const trustProxy = process.env["TRUST_PROXY"] === "1";
 
-// Login por e-mail com código. Sem chave do serviço de e-mail: fora de produção o código sai no registro
-// do servidor; em produção o pedido de código responde "login indisponível" e o resto do app sobe igual.
-const production = process.env["NODE_ENV"] === "production";
-const mailKey = process.env["HOSTINGER_MAIL_API_KEY"] || "";
-const mailFrom = process.env["MAIL_FROM"] || "";
-let mailer: Mailer | null = null;
-let mailNote: string;
-if (mailKey && mailFrom) {
-  const baseUrl = process.env["MAIL_API_BASE"];
-  mailer = createHostingerMailer({ apiKey: mailKey, from: mailFrom, ...(baseUrl ? { baseUrl } : {}) });
-  mailNote = "código de login enviado por e-mail";
-} else if (!production) {
-  mailer = createLogMailer();
-  mailNote = "envio de e-mail não configurado: o código de login sai neste registro (só fora de produção)";
-} else {
-  mailNote = "LOGIN INDISPONÍVEL: envio de e-mail não configurado (defina HOSTINGER_MAIL_API_KEY e MAIL_FROM)";
-}
-const sessionDays = Number(process.env["SESSION_TTL_DAYS"] || 60);
-const allowedEmails = parseAllowedEmails(process.env["AUTH_ALLOWED_EMAILS"]);
+// Login por e-mail com código. Sem chave do serviço de e-mail, o código só sai no registro com
+// AUTH_DEV_LOG_CODES=1 (desenvolvimento); sem as duas coisas, o pedido de código responde 503 e o resto sobe igual.
+const { delivery } = loginConfig;
+const mailer: Mailer | null =
+  delivery.kind === "hostinger"
+    ? createHostingerMailer({ apiKey: delivery.apiKey, from: delivery.from, ...(delivery.baseUrl ? { baseUrl: delivery.baseUrl } : {}) })
+    : delivery.kind === "log"
+      ? createLogMailer()
+      : null;
 const docs = createFileDocStore(dataDir);
 const auth = createAuthService({
   store: docs,
   mailer,
-  allowedEmails,
-  sessionTtlMs: (Number.isFinite(sessionDays) && sessionDays > 0 ? sessionDays : 60) * 24 * 60 * 60_000,
+  allowedEmails: loginConfig.allowedEmails,
+  sessionTtlMs: loginConfig.sessionTtlMs,
+  sessionMaxMs: loginConfig.sessionMaxMs,
+  limits: { codesPerHour: loginConfig.codesPerHour },
 });
 
 const app = createApp({
   journeys,
   places,
   geocoder,
-  auth: { service: auth, trustProxy, remoteAddress: (c) => getConnInfo(c).remote.address },
+  auth: {
+    service: auth,
+    trustProxy,
+    secureCookie: loginConfig.secureCookie,
+    remoteAddress: (c) => getConnInfo(c).remote.address,
+  },
   accounts: createAccountService(docs),
   rateLimit: {
     limit: Number.isFinite(rateLimitPerMin) ? rateLimitPerMin : 120,
@@ -94,8 +101,6 @@ serve({ fetch: app.fetch, port, hostname }, (info) => {
   console.log(
     `busu server ouvindo em http://${hostname}:${info.port} (${index.tripCount} viagens e ${index.stopCount} pontos no índice)`,
   );
-  console.log(
-    `login: ${mailNote}; ${allowedEmails.length > 0 ? `${allowedEmails.length} e-mail(s) na lista` : "qualquer e-mail pode entrar"}; contas em ${dataDir}`,
-  );
+  console.log(`${describeLoginConfig(loginConfig)}; contas em ${dataDir}`);
   console.log(hasFront ? `front servido de ${webDist}` : `sem build do front em ${webDist}: só a API (rode npm run build:web)`);
 });

@@ -14,7 +14,6 @@ import type {
 
 export const MAX_ACCOUNT_JOURNEYS = 200;
 export const MAX_ACCOUNT_PLACES = 200;
-export const MAX_ACCOUNT_BODY_BYTES = 512 * 1024;
 const MAX_TEXT = 200;
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -156,11 +155,8 @@ export function registerAccountRoutes(app: Hono, accounts: AccountService): void
   app.put("/api/account", async (c) => {
     let body: unknown;
     try {
-      const text = await c.req.text();
-      if (text.length > MAX_ACCOUNT_BODY_BYTES) {
-        return c.json<AccountErrorResponse>({ error: "Dados demais para guardar na conta." }, 413);
-      }
-      body = JSON.parse(text);
+      // o tamanho já foi conferido antes de ler (body-limit.ts, em createApp): passou de 512 KB, é 413
+      body = JSON.parse(await c.req.text());
     } catch {
       return c.json<AccountErrorResponse>({ error: "O corpo do pedido não é um JSON válido." }, 400);
     }

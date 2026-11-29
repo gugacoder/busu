@@ -13,7 +13,7 @@ Precisa de Node 24 ou mais novo.
 npm install          # instala tudo, na raiz
 npm run typecheck    # confere os tipos
 npm test             # roda os testes (sem rede: usam respostas gravadas)
-npm run dev:server   # sobe o servidor em http://localhost:8787 (PORT muda a porta)
+npm run dev:server   # sobe o servidor em http://localhost:8787 (PORT muda a porta), com AUTH_DEV_LOG_CODES=1
 ```
 
 ### O app inteiro numa porta só
@@ -32,17 +32,24 @@ Ao abrir sem sessão, o app mostra a tela de entrada: e-mail, depois o código d
 
 | variável | para quê | padrão |
 |---|---|---|
-| `AUTH_ALLOWED_EMAILS` | quem pode entrar, separado por vírgula, sem diferenciar maiúsculas (`a@example.com,b@example.com`) | vazia: qualquer e-mail |
+| `AUTH_ALLOWED_EMAILS` | quem pode entrar, separado por vírgula, sem diferenciar maiúsculas (`a@example.com,b@example.com`) | vazia: qualquer e-mail fora de produção; em produção, o servidor recusa subir |
+| `AUTH_OPEN_SIGNUP` | `1`: aceita a lista vazia em produção (qualquer e-mail entra, de propósito) | desligado |
+| `AUTH_MAX_CODES_PER_HOUR` | teto de códigos enviados por hora, somando todos os e-mails | `30` |
+| `AUTH_DEV_LOG_CODES` | `1`: sem chave de e-mail, escreve o código no registro do servidor (só desenvolvimento; `npm run dev:server` liga, por `apps/server/dev.env`) | desligado |
 | `HOSTINGER_MAIL_API_KEY` | chave da Hostinger Mail API, que envia o código | sem ela: ver abaixo |
 | `MAIL_FROM` | a caixa que envia (tem de ser uma caixa dessa chave) | sem ela: ver abaixo |
 | `MAIL_API_BASE` | endereço da API de e-mail (nos testes, um servidor falso) | `https://api.mail.hostinger.com` |
 | `SESSION_TTL_DAYS` | dias sem uso até a sessão vencer (cada uso renova) | `60` |
+| `SESSION_MAX_DAYS` | teto absoluto: dias desde a entrada até a sessão vencer, mesmo em uso | `365` |
 | `DATA_DIR` | pasta das sessões e dos dados de cada conta (não regenerável) | `apps/server/.data/`; na imagem Docker, `/data/accounts` |
 
-- **Sem `HOSTINGER_MAIL_API_KEY` ou `MAIL_FROM`:** fora de produção (`NODE_ENV` diferente de `production`), o código é escrito no registro do servidor (`login (sem envio de e-mail configurado): código de ...`), para desenvolver sem e-mail. Em produção o app sobe normalmente, mas o pedido de código responde 503 "Login indisponível: envio de e-mail não configurado." O código nunca vai para o registro em produção.
+- **Sem `HOSTINGER_MAIL_API_KEY` ou `MAIL_FROM`:** o código só vai para o registro do servidor com `AUTH_DEV_LOG_CODES=1` (`login (AUTH_DEV_LOG_CODES=1, sem envio de e-mail): código de ...`), para desenvolver sem e-mail; `npm run dev:server` liga essa opção (arquivo `apps/server/dev.env`; uma variável já definida no ambiente vale mais). Sem a chave e sem a opção, o app sobe normalmente, mas o pedido de código responde 503 "Login indisponível: envio de e-mail não configurado." Quem roda `node src/node.ts` direto precisa definir `AUTH_DEV_LOG_CODES=1` para ver o código.
+- **Em produção (`NODE_ENV=production`, como na imagem Docker):** o servidor recusa subir (código de saída 1, motivo no registro) com `AUTH_ALLOWED_EMAILS` vazia, salvo `AUTH_OPEN_SIGNUP=1`, e também com `AUTH_DEV_LOG_CODES=1`; o cookie de sessão é sempre `Secure`.
 - **Rotas:** `POST /api/auth/request` `{email}` (a resposta é a mesma esteja o e-mail na lista ou não), `POST /api/auth/verify` `{email, code}`, `GET /api/auth/me`, `POST /api/auth/logout`. Todas as outras rotas `/api/*` exigem sessão e respondem 401 em JSON sem ela; `/health` e os arquivos do front seguem públicos.
-- **Código:** 6 dígitos aleatórios, guardado só como hash, em memória; vale 10 minutos e 5 tentativas. Limites: 1 pedido por e-mail por minuto, 5 por e-mail e 10 por IP a cada 15 minutos; 30 tentativas de código por IP a cada 15 minutos.
-- **Sessão:** token aleatório num cookie `HttpOnly; SameSite=Lax; Path=/` (com `Secure` quando o pedido chega por HTTPS, direto ou via `X-Forwarded-Proto` com `TRUST_PROXY=1`). O servidor guarda só o hash do token.
+- **Código:** 6 dígitos aleatórios, guardado só como hash, em memória; vale 10 minutos e 5 tentativas. Vai no começo do assunto do e-mail ("123456 é o seu código do Busu"), para ser lido na notificação do celular. Limites: 1 pedido por e-mail por minuto, 5 por e-mail e 10 por IP a cada 15 minutos, e `AUTH_MAX_CODES_PER_HOUR` no total (acima dele a resposta é a mesma, nenhum e-mail sai e o registro avisa); 30 tentativas de código por IP a cada 15 minutos.
+- **Bloqueio por e-mail:** as falhas contam também por e-mail, somando os códigos (pedir um código novo não zera): 5 falhas em 15 minutos bloqueiam o e-mail por 15 minutos (429 com `Retry-After`), e cada bloqueio seguinte dobra, até 4 horas. Entrar com sucesso zera; 24 horas sem falha também. O bloqueio é igual para e-mail dentro ou fora da lista.
+- **Tamanho do corpo:** limitado antes de ler e antes da guarda de CSRF: 4 KB em `/api/auth/*`, 512 KB em `/api/account`, 1 KB no resto de `/api/*`. Acima disso, 413 em JSON, com ou sem `Content-Length`.
+- **Sessão:** token aleatório num cookie `HttpOnly; SameSite=Lax; Path=/`; `Secure` sempre em produção e, fora dela, quando o pedido chega por HTTPS (direto ou via `X-Forwarded-Proto` com `TRUST_PROXY=1`), para `http://127.0.0.1` seguir funcionando. O servidor guarda só o hash do token e a data de criação: cada uso renova `SESSION_TTL_DAYS`, mas nunca além de `SESSION_MAX_DAYS` desde a entrada (o `Max-Age` do cookie também respeita esse teto).
 - **Pedido forjado (CSRF):** `POST`/`PUT` em `/api/*` só passam com `Origin` igual ao endereço do próprio app.
 - **Dados por conta:** `GET` e `PUT /api/account` guardam trajetos, lugares guardados e tema (contrato em `apps/server/src/account/contract.ts`), um arquivo JSON por conta em `DATA_DIR`, com escrita atômica. No app, o servidor é a verdade e o `localStorage` é a cópia para abrir sem rede; no primeiro login num aparelho, o que já estava no `localStorage` sobe para a conta, juntado sem duplicar (`apps/web/src/account/sync.ts`).
 

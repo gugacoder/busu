@@ -20,15 +20,20 @@ services:
     container_name: busu
     restart: unless-stopped
     environment:
-      TRUST_PROXY: "1"        # Traefik sets X-Forwarded-For; the app uses it for the per-IP limit
+      TRUST_PROXY: "1"        # Traefik rewrites X-Forwarded-For; only set this behind a proxy that does
       RATE_LIMIT: "120"       # requests/minute per IP on /api/* (0 = off)
       NODE_OPTIONS: "--max-old-space-size=192"
       # Login by e-mail code. Values come from <stack>/.env (or the shell); none is written here.
-      AUTH_ALLOWED_EMAILS: ${AUTH_ALLOWED_EMAILS:-}        # comma-separated; empty = any e-mail may sign in
-      HOSTINGER_MAIL_API_KEY: ${HOSTINGER_MAIL_API_KEY:-}  # without it, sign-in answers "login indisponível"
+      # Image runs with NODE_ENV=production: with AUTH_ALLOWED_EMAILS empty the app REFUSES TO START,
+      # unless AUTH_OPEN_SIGNUP=1 (anyone may sign in, on purpose). AUTH_DEV_LOG_CODES=1 is refused too.
+      AUTH_ALLOWED_EMAILS: ${AUTH_ALLOWED_EMAILS:-}        # comma-separated; set it in .env (empty = refuse to start)
+      AUTH_OPEN_SIGNUP: ${AUTH_OPEN_SIGNUP:-}              # "1" = accept an empty list (any e-mail may sign in)
+      AUTH_MAX_CODES_PER_HOUR: ${AUTH_MAX_CODES_PER_HOUR:-}  # codes sent per hour, all e-mails together; empty = 30
+      HOSTINGER_MAIL_API_KEY: ${HOSTINGER_MAIL_API_KEY:-}  # without it, sign-in answers 503 "login indisponível"
       MAIL_FROM: ${MAIL_FROM:-}                            # the mailbox that sends the code
       MAIL_API_BASE: ${MAIL_API_BASE:-}                    # empty = https://api.mail.hostinger.com
       SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-60}            # a session ends after this many days without use
+      SESSION_MAX_DAYS: ${SESSION_MAX_DAYS:-}              # and always this many days after sign-in; empty = 365
     volumes:
       - ./data:/data/cache    # on the host: chown 1000:1000 ./data (the container runs as user "node")
       - ./accounts:/data/accounts   # DATA_DIR: sessions and what each account saved; chown 1000:1000 ./accounts
