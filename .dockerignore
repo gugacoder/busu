@@ -1,0 +1,17 @@
+# Keep the build context small and the image free of dev-only files.
+**/node_modules
+**/dist
+**/.cache
+**/.cache-test
+**/*.log
+.git
+docs
+deploy
+Dockerfile
+.dockerignore
+README.md
+# Tests are not run in the image (the Photon fixtures and web tests are not needed).
+apps/web/test
+apps/server/test/fixtures/photon
+apps/server/test/*.ts
+# Mobilibus fixtures stay: `npm run warmup -- --seed-fixtures` reads them.

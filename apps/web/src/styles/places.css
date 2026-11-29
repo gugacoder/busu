@@ -1,0 +1,237 @@
+/*
+  A caixa de endereço (src/places/PlaceField.tsx) e o mapa de apontar (src/places/MapPicker.tsx).
+  Desenho em docs/08-desenho-explorar.md. Cor só por token.
+*/
+
+/* ---------- a caixa de endereço ---------- */
+.pf-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pf {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pf-l {
+  font-size: 13px;
+  font-weight: 700;
+}
+/* a caixa: o campo de texto e, dentro dela, à direita, as ações (ícone com rótulo, 44 px ou mais) */
+.pf-box {
+  display: flex;
+  align-items: stretch;
+  min-height: 50px;
+  background: var(--surface);
+  border: 2px solid var(--text);
+  border-radius: var(--rs);
+  overflow: hidden;
+}
+.pf-box:focus-within {
+  outline: 3px solid var(--action);
+  outline-offset: 2px;
+}
+.pf-box input {
+  flex: 1;
+  min-width: 0;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 17px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+}
+.pf-box input::placeholder {
+  color: var(--text2);
+  font-weight: 400;
+  opacity: 1;
+}
+.pf-box input:focus {
+  outline: none;
+}
+.pf-in {
+  flex: none;
+  min-width: 52px;
+  min-height: var(--tap);
+  padding: 2px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-left: 1px solid var(--line);
+  background: transparent;
+  color: var(--action);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.pf-in span {
+  font-size: 18px;
+  line-height: 1.15;
+}
+.pf-in.on {
+  color: var(--text);
+}
+/* o convite para ajustar no mapa, depois de escolher uma rua inteira */
+.pf-in.hot {
+  background: var(--action);
+  border-left-color: var(--action);
+  color: var(--on-action);
+}
+.pf-in:focus-visible {
+  outline-offset: -3px;
+}
+.pf-hint {
+  font-size: 13px;
+  color: var(--text2);
+}
+.pf-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0 6px;
+}
+/* um lugar guardado: tocar escolhe; "editar" fica ao lado, com alvo próprio */
+.pf-saved {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+.pf-saved .pick {
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+}
+.pf-edit {
+  flex: none;
+  min-width: 68px;
+  min-height: var(--tap);
+  padding: 0 10px;
+  border: 2px solid var(--text2);
+  border-radius: var(--r);
+  background: var(--surface);
+  color: var(--action);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.pf-osm {
+  font-size: 11px;
+  color: var(--text2);
+}
+
+/* ---------- o mapa de apontar: tela cheia no celular ---------- */
+.mapp {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  padding-top: env(safe-area-inset-top);
+}
+.mapp-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.mapp-head h2 {
+  font-size: 18px;
+  line-height: 1.2;
+}
+.mapp-head .btn {
+  flex: none;
+  min-height: var(--tap);
+}
+.mapp-body {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+.mapp-map {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: var(--line);
+}
+.mapp-over {
+  position: absolute;
+  z-index: 1;
+  top: 12px;
+  left: 14px;
+  right: 14px;
+}
+p.mapp-over {
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 2px solid var(--text);
+  border-radius: var(--rs);
+  font-size: 14px;
+  font-weight: 700;
+}
+.mapp-foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px calc(12px + env(safe-area-inset-bottom));
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+.mapp-hint {
+  font-size: 14px;
+  min-height: 2.7em;
+}
+.mapp-foot .btn {
+  max-width: var(--page-max);
+  align-self: center;
+}
+
+/* o pino: uma gota desenhada em CSS, com a ponta no lugar apontado */
+.mapp-pin {
+  background: none;
+  border: 0;
+}
+.mapp-pin span {
+  display: block;
+  position: relative;
+  width: 30px;
+  height: 30px;
+  margin: 8px 0 0 3px;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  background: var(--action);
+  border: 3px solid var(--surface);
+  box-shadow: 0 0 0 1px var(--text);
+}
+.mapp-pin span::after {
+  content: "";
+  position: absolute;
+  inset: 7px;
+  border-radius: 50%;
+  background: var(--surface);
+}
+/* o círculo onde o app procura os pontos, e os pontos de ônibus dentro dele */
+.mapp-ring {
+  stroke: var(--action);
+  stroke-width: 2;
+  stroke-dasharray: 6 6;
+  fill: var(--action);
+  fill-opacity: 0.08;
+}
+.mapp-stop {
+  stroke: var(--surface);
+  stroke-width: 2;
+  fill: var(--text);
+  fill-opacity: 1;
+}

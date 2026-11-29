@@ -1,0 +1,61 @@
+{
+  "query": "rodoviária",
+  "results": [
+    {
+      "kind": "place",
+      "title": "Rodoviária de Juiz de Fora - Miguel Mansur",
+      "subtitle": "terminal de ônibus · São Dimas",
+      "lat": -21.738816,
+      "lng": -43.374927
+    },
+    {
+      "kind": "street",
+      "title": "Acesso Rodoviária de Juiz de Fora - Miguel Mansur",
+      "subtitle": "acesso · São Dimas",
+      "lat": -21.738349,
+      "lng": -43.374309
+    },
+    {
+      "kind": "street",
+      "title": "Saída do Estacionando Rodoviária de Juiz de Fora - Miguel Mansur",
+      "subtitle": "acesso · São Dimas",
+      "lat": -21.738041,
+      "lng": -43.374916
+    },
+    {
+      "kind": "street",
+      "title": "Saída Rodoviária de Juiz de Fora - Miguel Mansur",
+      "subtitle": "acesso · São Dimas",
+      "lat": -21.737711,
+      "lng": -43.374852
+    },
+    {
+      "kind": "street",
+      "title": "Entrada Rodoviária de Juiz de Fora - Miguel Mansur",
+      "subtitle": "acesso · São Dimas",
+      "lat": -21.738054,
+      "lng": -43.373583
+    },
+    {
+      "kind": "street",
+      "title": "Entrada do Estacionando Rodoviária de Juiz de Fora - Miguel Mansur",
+      "subtitle": "acesso · São Dimas",
+      "lat": -21.738026,
+      "lng": -43.374939
+    },
+    {
+      "kind": "place",
+      "title": "Estação Rodoviária Intermunicipal",
+      "subtitle": "terminal de ônibus · Rua Raul Soares · Centro",
+      "lat": -21.759336,
+      "lng": -43.343298
+    },
+    {
+      "kind": "place",
+      "title": "PRF - Policia Rodoviária Federal",
+      "subtitle": "polícia · Rodovia Presidente Juscelino Kubitschek",
+      "lat": -21.599589,
+      "lng": -43.458095
+    }
+  ]
+}

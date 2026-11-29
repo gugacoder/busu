@@ -1,0 +1,229 @@
+{
+  "at": {
+    "lat": -21.639758,
+    "lng": -43.26857
+  },
+  "radiusM": 300,
+  "stops": [
+    {
+      "id": 90000001,
+      "name": "Rua das Amostras 45-269 - Bairro Exemplo Juiz de Fora - MG Brasil",
+      "lat": -21.63819763,
+      "lng": -43.26869461,
+      "distanceM": 174,
+      "neighborhood": "Bairro Exemplo",
+      "towards": [],
+      "lines": [
+        {
+          "number": "103",
+          "name": "Centro / Filgueiras",
+          "headings": [
+            {
+              "destination": "Filgueiras",
+              "stopsToEnd": 1
+            }
+          ]
+        },
+        {
+          "number": null,
+          "name": "Centro / Filgueiras",
+          "headings": [
+            {
+              "destination": "Filgueiras",
+              "stopsToEnd": 1
+            }
+          ]
+        },
+        {
+          "number": null,
+          "name": "Centro / Filgueiras (variante)",
+          "headings": [
+            {
+              "destination": "Filgueiras",
+              "stopsToEnd": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 90000002,
+      "name": "Rua das Amostras 46-270 - Bairro Exemplo Juiz de Fora - MG Brasil",
+      "lat": -21.6385524,
+      "lng": -43.26712296,
+      "distanceM": 201,
+      "neighborhood": "Bairro Exemplo",
+      "towards": [
+        {
+          "name": "Grama",
+          "lineCount": 5
+        },
+        {
+          "name": "Granjas Betania",
+          "lineCount": 5
+        },
+        {
+          "name": "Recanto dos Lagos",
+          "lineCount": 5
+        }
+      ],
+      "lines": [
+        {
+          "number": "103",
+          "name": "Centro / Filgueiras",
+          "headings": [
+            {
+              "destination": "Centro",
+              "stopsToEnd": 52
+            }
+          ]
+        },
+        {
+          "number": "151",
+          "name": "Filgueiras",
+          "headings": [
+            {
+              "destination": "Passos",
+              "stopsToEnd": 49
+            }
+          ]
+        },
+        {
+          "number": null,
+          "name": "151 - Filgueiras",
+          "headings": [
+            {
+              "destination": "Passos",
+              "stopsToEnd": 49
+            }
+          ]
+        },
+        {
+          "number": null,
+          "name": "Centro / Filgueiras",
+          "headings": [
+            {
+              "destination": "Centro",
+              "stopsToEnd": 52
+            }
+          ]
+        },
+        {
+          "number": null,
+          "name": "Centro / Filgueiras (variante)",
+          "headings": [
+            {
+              "destination": "Centro",
+              "stopsToEnd": 56
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 90000003,
+      "name": "Rua dos Modelos 3002-3208 - Bairro Exemplo Juiz de Fora - MG Brasil",
+      "lat": -21.63743469,
+      "lng": -43.26777908,
+      "distanceM": 271,
+      "neighborhood": "Bairro Exemplo",
+      "towards": [],
+      "lines": [
+        {
+          "number": "151",
+          "name": "Filgueiras",
+          "headings": [
+            {
+              "destination": "Filgueiras",
+              "stopsToEnd": 2
+            }
+          ]
+        },
+        {
+          "number": null,
+          "name": "151 - Filgueiras",
+          "headings": [
+            {
+              "destination": "Filgueiras",
+              "stopsToEnd": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 90000004,
+      "name": "Rua dos Modelos 3232 - Bairro Exemplo Juiz de Fora - MG Brasil",
+      "lat": -21.63738319,
+      "lng": -43.26959106,
+      "distanceM": 284,
+      "neighborhood": "Bairro Exemplo",
+      "towards": [
+        {
+          "name": "Grama",
+          "lineCount": 5
+        },
+        {
+          "name": "Granjas Betania",
+          "lineCount": 5
+        },
+        {
+          "name": "Recanto dos Lagos",
+          "lineCount": 5
+        }
+      ],
+      "lines": [
+        {
+          "number": "103",
+          "name": "Centro / Filgueiras",
+          "headings": [
+            {
+              "destination": "Centro",
+              "stopsToEnd": 49
+            }
+          ]
+        },
+        {
+          "number": "151",
+          "name": "Filgueiras",
+          "headings": [
+            {
+              "destination": "Passos",
+              "stopsToEnd": 48
+            }
+          ]
+        },
+        {
+          "number": null,
+          "name": "151 - Filgueiras",
+          "headings": [
+            {
+              "destination": "Passos",
+              "stopsToEnd": 48
+            }
+          ]
+        },
+        {
+          "number": null,
+          "name": "Centro / Filgueiras",
+          "headings": [
+            {
+              "destination": "Centro",
+              "stopsToEnd": 50
+            }
+          ]
+        },
+        {
+          "number": null,
+          "name": "Centro / Filgueiras (variante)",
+          "headings": [
+            {
+              "destination": "Centro",
+              "stopsToEnd": 49
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

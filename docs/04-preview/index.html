@@ -1,0 +1,656 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Busu: preview das telas</title>
+<style>
+:root{
+  --page:#e8ebf1; --surface:#ffffff; --app:#f3f4f7; --ink:#0b1220; --ink2:#424c63; --line:#cbd1dc;
+  --accent:#0b4fd8; --on-accent:#ffffff;
+  --live:#0a6b3b; --live-bg:#e2f4ea; --on-live:#ffffff;
+  --warn:#6b4700; --warn-bg:#ffefb8; --err:#a11b15; --err-bg:#fde6e3;
+  --old:#5a4a00; --old-bg:#f6e9b0;
+  --sk:#dde1e9; --frame:#10131a; --map:#e6ebe4; --street:#ffffff;
+  --rec:#5b1aa3; --rec-bg:#f0e5fb;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:auto}
+body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:var(--ink);background:var(--page)}
+[hidden]{display:none!important}
+.wrap{padding:0 28px}
+h1,h2,h3,h4,h5,p{margin:0}
+a{color:var(--accent)}
+
+/* ---- página ---- */
+.top{background:var(--surface);padding:28px 0 20px;border-bottom:1px solid var(--line)}
+.top h1{font-size:30px;line-height:1.2;max-width:26em;margin:6px 0 12px;letter-spacing:-.01em}
+.kick{font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink2)}
+.lead{max-width:62em;color:var(--ink);margin-bottom:10px}
+.note{max-width:62em;font-size:14px;background:var(--warn-bg);color:var(--ink);border-left:5px solid var(--warn);padding:10px 14px;border-radius:6px}
+.key{display:flex;flex-wrap:wrap;gap:8px 28px;margin-top:14px;font-size:14px}
+
+.tabs{position:sticky;top:0;z-index:5;background:var(--ink)}
+.tabs .wrap{display:flex;flex-wrap:wrap;gap:4px;padding-top:8px;padding-bottom:8px}
+.tabs a{color:#fff;text-decoration:none;font-weight:700;font-size:15px;padding:11px 16px;border-radius:8px;min-height:44px;display:inline-flex;align-items:center}
+.tabs a:hover{background:#2a3247}
+.tabs a[aria-current=page]{background:#fff;color:var(--ink)}
+main{padding:28px 0 80px}
+.view{margin-bottom:64px}
+.view h2{font-size:28px;line-height:1.2;margin-bottom:10px}
+.view h3{font-size:18px;margin:30px 0 14px}
+.concept{display:grid;grid-template-columns:320px minmax(0,1fr);gap:36px;padding:0 28px;align-items:start}
+.concept aside{position:sticky;top:76px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:20px;max-height:calc(100vh - 96px);overflow:auto;font-size:15px}
+.concept aside h3{font-size:13px;letter-spacing:.06em;text-transform:uppercase;margin:18px 0 6px;color:var(--ink2)}
+.concept aside h3.good::before{content:"+ ";font-weight:900}
+.concept aside h3.bad::before{content:"\2212  ";font-weight:900}
+.concept aside ul{margin:0;padding-left:18px}
+.concept aside li{margin:3px 0}
+.small{font-size:13px;color:var(--ink2);margin-top:8px}
+.stage>h3:first-child{margin-top:0}
+.row{display:flex;flex-wrap:wrap;gap:28px 24px;align-items:flex-start}
+@media (max-width:1100px){.concept{grid-template-columns:1fr}.concept aside{position:static;max-height:none}}
+
+/* ---- moldura ---- */
+.shot{margin:0;width:380px;flex:none}
+.shot figcaption{font-weight:700;font-size:14px;margin:0 0 8px 14px}
+.phone{position:relative;width:380px;height:760px;border:10px solid var(--frame);border-radius:40px;background:var(--app);display:flex;flex-direction:column;overflow:hidden;font-size:15px;line-height:1.35;box-shadow:0 10px 30px rgba(11,18,32,.18)}
+.sb{display:flex;justify-content:space-between;padding:9px 22px 3px;font-size:12px;font-weight:700;flex:none}
+.scr{flex:1;min-height:0;overflow:auto;padding:8px 14px 12px;display:flex;flex-direction:column;gap:10px}
+.scr>*{flex:none}
+.bar{flex:none;display:flex;gap:10px;padding:10px 14px 18px;background:var(--surface);border-top:1px solid var(--line)}
+.btn{flex:1;min-height:48px;padding:0 12px;border-radius:12px;border:2px solid var(--ink);background:var(--surface);font:inherit;font-weight:700;color:var(--ink);cursor:default}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.wide{flex:none;width:100%}
+.stamp{font-size:12px;color:var(--ink2);text-align:center;margin-top:auto}
+.hint{font-size:13px;color:var(--ink2)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.card.ghost{opacity:.45}
+.num{display:inline-grid;place-items:center;min-width:52px;height:34px;padding:0 8px;border-radius:8px;background:var(--ink);color:#fff;font-weight:800;font-size:18px;flex:none;font-variant-numeric:tabular-nums}
+.id{display:flex;gap:10px;align-items:center}
+.id b{display:block;font-size:17px;line-height:1.2}
+.id small{display:block;color:var(--ink2);font-size:13px}
+
+/* ---- real x tabela: forma, borda e palavra, não só cor ---- */
+.bdg{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;padding:3px 9px;border-radius:999px;white-space:nowrap;line-height:1.3}
+.bdg.live{background:var(--live);color:var(--on-live);border:2px solid var(--live)}
+.bdg.live i{width:8px;height:8px;border-radius:50%;background:var(--on-live)}
+.bdg.tab{border:2px dashed var(--ink);color:var(--ink);background:var(--surface)}
+.bdg.old{border:2px solid var(--old);background:var(--old-bg);color:var(--old)}
+.hero{border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.hero.live{border:3px solid var(--live);background:var(--live-bg)}
+.hero.tab{border:3px dashed var(--ink);background:var(--surface)}
+.hero.stale{border:3px solid var(--old);background:var(--old-bg)}
+.hero.stale .bdg.live{background:transparent;color:var(--old);border-color:var(--old)}
+.hero.stale .bdg.live i{background:var(--old)}
+.hero.err{border:3px solid var(--err);background:var(--err-bg)}
+.hero.err h4{font-size:17px}
+.hero.err p{font-size:14px}
+.hero.load{border:3px solid var(--sk);background:var(--surface)}
+.hero.stop{border:3px solid var(--warn);background:var(--warn-bg)}
+.big{font-size:46px;font-weight:800;line-height:1.02;letter-spacing:-.02em}
+.hero.stale .big{font-size:32px}
+.mid{font-size:26px;font-weight:800;line-height:1.1;letter-spacing:-.01em}
+.sub{font-size:14px;color:var(--ink)}
+.pred{font-size:14px;color:var(--ink2)}
+.pred span,.may{font-style:italic;border-bottom:2px dotted var(--ink2)}
+.miss{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.miss>div{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;align-items:flex-start;gap:3px}
+.miss small{color:var(--ink2);font-size:12px}
+.miss b{font-size:24px;line-height:1.1;font-variant-numeric:tabular-nums}
+.list{gap:0;padding:4px 12px}
+.lh{font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--ink2);padding:8px 0 4px}
+.ln{display:flex;align-items:center;gap:10px;min-height:52px;border-top:1px solid var(--line);padding:6px 0}
+.list>.ln:first-child,.lh+.ln{border-top:0}
+.ln .g{flex:1;min-width:0}
+.ln .g small{display:block;color:var(--ink2);font-size:12px}
+.ln .r{display:flex;flex-direction:column;align-items:flex-end;gap:2px;text-align:right}
+.ln .r b{font-size:17px;font-variant-numeric:tabular-nums}
+.ln.sel{font-weight:700}
+.chk{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--accent);color:#fff;font-weight:800;font-size:15px;flex:none}
+.dist{font-size:12px;font-weight:800;background:var(--ink);color:#fff;border-radius:6px;padding:2px 7px;white-space:nowrap;align-self:flex-start}
+
+/* ---- avisos, vazio, esqueleto ---- */
+.ban{border-radius:12px;padding:10px 12px;font-size:14px}
+.ban.off{background:var(--warn-bg);border:2px solid var(--warn);color:var(--ink)}
+.empty{margin:auto 0;display:flex;flex-direction:column;align-items:center;text-align:center;gap:12px;padding:0 10px}
+.empty.low{margin:8px 0 0}
+.empty h4{font-size:21px;line-height:1.2}
+.empty p{color:var(--ink2)}
+.glyph{width:84px;height:84px;border-radius:22px;border:3px dashed var(--ink2);display:grid;place-items:center;font-size:24px;font-weight:800;color:var(--ink2)}
+.sk{border-radius:6px;background:linear-gradient(90deg,var(--sk) 0%,#eef0f4 50%,var(--sk) 100%);background-size:200% 100%;animation:sk 1.4s linear infinite}
+@keyframes sk{from{background-position:200% 0}to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.sk{animation:none}}
+.errt{color:var(--err);font-weight:700}
+
+/* ---- fluxo de guardar ---- */
+.steph small{font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--ink2)}
+.steph h4{font-size:22px;line-height:1.15;margin:2px 0}
+.steph p{font-size:14px;color:var(--ink2)}
+.opt{position:relative;background:var(--surface);border:2px solid var(--line);border-radius:14px;padding:12px;min-height:64px;display:flex;flex-direction:column;gap:6px}
+.opt.sel{border:3px solid var(--accent)}
+.opt>.chk{position:absolute;top:10px;right:10px}
+.opt h5{font-size:18px;line-height:1.2;padding-right:30px}
+.opt small{color:var(--ink2);font-size:12px}
+.opt .ad{font-size:13px}
+.proof{font-size:13px;color:var(--ink)}
+.ft{display:grid;grid-template-columns:1fr 34px 1fr;align-items:center;gap:4px;font-size:14px;font-weight:700}
+.ft small,.ft em{display:block;font-weight:400;font-style:normal;color:var(--ink2);font-size:12px}
+.ft i{height:3px;background:var(--ink);position:relative}
+.ft i::after{content:"";position:absolute;right:-2px;top:-5px;border-left:9px solid var(--ink);border-top:6.5px solid transparent;border-bottom:6.5px solid transparent}
+.field{display:flex;align-items:center;gap:2px;min-height:60px;border:3px solid var(--accent);border-radius:14px;background:var(--surface);padding:0 16px;font-size:32px;font-weight:800}
+.field.text{font-size:18px;min-height:52px}
+.field i{width:2px;height:34px;background:var(--accent)}
+.field.text i{height:22px}
+.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:auto}
+.keys span{min-height:50px;display:grid;place-items:center;background:var(--surface);border:1px solid var(--line);border-radius:12px;font-size:22px;font-weight:700}
+.keys span:empty{visibility:hidden}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.say{font-size:14px;display:block}
+.times{font-size:13px;font-variant-numeric:tabular-nums}
+.map{display:block;width:100%;height:auto;border-radius:14px;border:1px solid var(--line)}
+.vstops{list-style:none;margin:0;padding:0 0 0 22px;border-left:4px solid var(--ink2);margin-left:10px}
+.vstops li{position:relative;min-height:48px;padding:5px 34px 5px 0;display:flex;flex-direction:column;justify-content:center;font-size:14px}
+.vstops li::before{content:"";position:absolute;left:-33px;top:50%;width:14px;height:14px;margin-top:-9px;border-radius:50%;background:var(--surface);border:3px solid var(--ink2)}
+.vstops li.sel::before{width:20px;height:20px;left:-36px;margin-top:-12px;background:var(--accent);border-color:var(--accent)}
+.vstops li.sel{background:var(--surface);border:3px solid var(--accent);border-radius:12px;padding-left:10px;margin-left:-4px}
+.vstops li.sel::before{left:-35px}
+.vstops small{font-size:12px;color:var(--ink2)}
+.vstops .chk{position:absolute;right:8px;top:50%;margin-top:-13px}
+.vstops .more{color:var(--ink2);font-style:italic}
+
+/* ---- conceito 2: régua ---- */
+.dayh{display:flex;justify-content:space-between;align-items:baseline;font-size:15px}
+.dayh span{font-weight:700;font-variant-numeric:tabular-nums}
+.ruler{position:relative;height:40px;margin:0 10px}
+.ruler::before{content:"";position:absolute;left:-8px;right:-8px;top:24px;height:2px;background:var(--ink2)}
+.mk{position:absolute;top:25px;transform:translate(-50%,-50%);border-radius:50%;display:block}
+.mk.p{width:7px;height:7px;background:var(--ink2);opacity:.55}
+.mk.t{width:16px;height:16px;background:var(--surface);border:2px dashed var(--ink)}
+.mk.l{width:20px;height:20px;background:var(--live);border:3px solid var(--surface);box-shadow:0 0 0 3px var(--live)}
+.now{position:absolute;top:8px;width:3px;height:32px;background:var(--ink);transform:translateX(-50%)}
+.now em{position:absolute;top:-10px;left:50%;transform:translateX(-50%);font-style:normal;font-size:10px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;background:var(--ink);color:#fff;padding:0 5px;border-radius:4px}
+.r3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.r3 small{display:block;font-size:11px;color:var(--ink2)}
+.r3 b{font-size:19px;font-variant-numeric:tabular-nums}
+.phr{font-size:13px;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--ink)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend .mk{position:static;transform:none}
+.legend .mk.l{margin:0 3px}
+
+/* ---- conceito 3: fila ---- */
+.seg{display:grid;grid-template-columns:1fr 1fr;border:2px solid var(--ink);border-radius:12px;overflow:hidden;font-weight:700;font-size:14px}
+.seg span{min-height:44px;display:grid;place-items:center;background:var(--surface)}
+.seg .on{background:var(--ink);color:#fff}
+.ends{display:flex;justify-content:space-between;font-size:12px;font-weight:700;color:var(--ink2)}
+.strip{position:relative;height:66px;margin:0 16px}
+.strip::before{content:"";position:absolute;left:-8px;right:-8px;top:32px;height:3px;background:var(--ink2)}
+.strip i{position:absolute;top:33px;transform:translate(-50%,-50%);border-radius:50%}
+.strip i.d{width:10px;height:10px;background:var(--surface);border:2px solid var(--ink2)}
+.strip i.me{width:22px;height:22px;background:var(--surface);border:5px solid var(--accent)}
+.strip .bus{position:absolute;top:33px;transform:translate(-50%,-50%);min-width:30px;height:24px;padding:0 4px;border-radius:6px;background:var(--live);color:#fff;font-size:11px;font-weight:800;display:grid;place-items:center;white-space:nowrap}
+.strip .bus.stale{background:transparent;color:var(--old);border:2px dashed var(--old)}
+.strip .lb{position:absolute;top:48px;transform:translateX(-50%);font-size:11px;font-weight:800;white-space:nowrap}
+.strip .lb.up{top:0}
+.fact{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.foot{font-size:13px;border-top:1px solid var(--line);padding-top:8px}
+.foot b{font-variant-numeric:tabular-nums}
+
+/* ---- conceito 4: lugar ---- */
+.here small{display:block;font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--ink2)}
+.here b{font-size:20px;line-height:1.2}
+.dest{font-size:13px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;border-bottom:3px solid var(--ink);padding-bottom:5px}
+.dest.sm{border-bottom-width:1px;font-size:12px}
+.pl{display:flex;gap:12px;align-items:flex-start;padding:6px 0}
+.pl+.pl{border-top:1px solid var(--line);padding-top:12px}
+.pl .pv{flex:1;display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.pl.alarm{border:3px solid var(--err);background:var(--err-bg);border-radius:12px;padding:10px;margin-top:8px}
+.other{gap:2px}
+.other>small{font-size:12px;color:var(--ink2)}
+.other .ln{min-height:44px}
+
+
+/* ---- gaveta ---- */
+.dim{position:absolute;inset:0;background:rgba(11,18,32,.45)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--surface);border-radius:22px 22px 0 0;padding:8px 16px 20px;display:flex;flex-direction:column;gap:10px}
+.grab{width:44px;height:5px;border-radius:3px;background:var(--line);align-self:center}
+
+/* ---- comparar ---- */
+.toggle{display:inline-flex;border:2px solid var(--ink);border-radius:12px;overflow:hidden;margin:6px 0 22px}
+.toggle button{min-height:44px;padding:0 18px;border:0;background:var(--surface);font:inherit;font-weight:700;color:var(--ink);cursor:pointer}
+.toggle button[aria-pressed=true]{background:var(--ink);color:#fff}
+.cmp[data-mode=real] [data-cmp=tab],.cmp[data-mode=tab] [data-cmp=real]{display:none}
+.cmp{flex-wrap:nowrap;overflow-x:auto;padding-bottom:16px}
+@media (max-width:1700px){.cmp .shot{zoom:.84}}
+@media (max-width:1440px){.cmp .shot{zoom:.7}}
+
+/* ---- peças ---- */
+.piece{width:360px;flex:none;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.piece header{display:flex;align-items:center;gap:10px;font-size:16px}
+.code{background:var(--ink);color:#fff;font-weight:800;border-radius:6px;padding:2px 8px;font-size:13px}
+.piece p{font-size:14px;color:var(--ink2)}
+.frag{background:var(--app);border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:10px;font-size:15px;line-height:1.35}
+.deg{display:flex;flex-direction:column;gap:8px}
+.deg>div{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.deg small{font-size:12px;color:var(--ink2)}
+.deg b{font-size:17px;line-height:1.2}
+.range{width:100%;height:12px;border-radius:6px;background:var(--surface);border:2px solid var(--live);position:relative}
+.range i{position:absolute;left:18%;right:22%;top:0;bottom:0;background:var(--live)}
+
+/* ---- escolhas ---- */
+.choice{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:22px;margin-top:22px}
+.choice>h3{font-size:22px;margin:0 0 16px}
+.sub2{font-size:16px;margin:22px 0 12px}
+.opts{display:flex;flex-wrap:wrap;gap:16px;align-items:stretch}
+.choice>.row{margin-top:24px}
+.oc{position:relative;width:340px;flex:none;border:2px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px;background:var(--surface)}
+.oc.rec{border:3px solid var(--rec);background:var(--rec-bg)}
+.oc h4{font-size:17px;line-height:1.25}
+.oc.rec h4{padding-right:120px}
+.oc p{font-size:14px}
+.rtag{position:absolute;top:12px;right:12px;background:var(--rec);color:#fff;font-size:11px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;border-radius:999px;padding:3px 10px}
+.rtag.inl{position:static;display:inline-block}
+
+/* ---- acréscimos: rótulo da base, fim do dia, lista longa ---- */
+.dado{display:inline-block!important;font-size:11px!important;font-weight:700;color:var(--ink)!important;border:1px solid var(--ink2);border-radius:5px;padding:0 5px;margin:2px 0;white-space:nowrap;line-height:1.5}
+.eod{font-size:13px;font-weight:800;letter-spacing:.05em;text-transform:uppercase}
+.ends .midl{font-weight:400}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:44px;display:inline-flex;align-items:center;padding:0 14px;border:2px solid var(--ink);border-radius:999px;font-weight:700;font-size:14px;background:var(--surface)}
+.chip.on{background:var(--ink);color:#fff}
+.ck{display:flex;align-items:center;gap:10px;min-height:56px;border-top:1px solid var(--line);padding:6px 0}
+.list>.ck:first-child{border-top:0}
+.ck .g{flex:1;min-width:0}
+.ck .g b{display:block;font-size:14px}
+.ck .g small{display:block;font-size:12px;color:var(--ink2)}
+.box{width:26px;height:26px;border:2px solid var(--ink);border-radius:6px;display:grid;place-items:center;font-weight:800;color:#fff;flex:none}
+.box.on{background:var(--accent);border-color:var(--accent)}
+.field.ph{border-color:var(--line);border-width:2px;color:var(--ink2);font-weight:400;font-size:15px;min-height:48px}
+.key{flex-direction:column;gap:8px;max-width:62em;margin:14px 0}
+.key>span{display:block}
+.key .bdg,.key .dado{vertical-align:middle}
+.choice>.lead{margin-top:-8px;margin-bottom:16px}
+
+.pv{flex-direction:row!important;flex-wrap:wrap;align-items:center!important;gap:4px 8px!important}
+.pv>.mid,.pv>.sub,.pv>.eod,.pv>.sk{flex-basis:100%}
+.pv>.sk{flex:none}
+.pv>.bdg{order:1}.pv>.dado{order:2}.pv>.sub{order:3}
+.other .ln{min-height:46px;padding:3px 0}
+.view{scroll-margin-top:70px}
+
+.scr{gap:8px}
+.card{gap:6px;padding:10px 12px}
+.ruler{height:36px}.ruler::before{top:22px}.mk{top:23px}.now{height:28px}
+.r3 b{font-size:17px}
+.strip{height:58px}.strip::before{top:29px}.strip i,.strip .bus{top:30px}.strip .lb{top:43px}
+.stage h3{scroll-margin-top:70px}
+.subnav{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px}
+.subnav a{min-height:44px;display:inline-flex;align-items:center;padding:0 14px;border:2px solid var(--ink);border-radius:999px;background:var(--surface);color:var(--ink);font-weight:700;font-size:14px;text-decoration:none}
+.subnav+h3{margin-top:0}
+
+.dado{margin:1px 0}
+.card{padding:8px 12px;gap:4px}
+.card.place,.card.list{padding:10px 12px}
+
+.opt>.num{align-self:flex-start}
+.opt.sel>.id{padding-right:32px}
+
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+<p class="kick">Busu · preview das telas · 28/11</p>
+<h1>"Quando passa o meu ônibus, no meu sentido, no meu ponto, e posso confiar?"</h1>
+<p class="lead">Quatro jeitos diferentes de responder a essa pergunta na primeira tela, sem toque nenhum. Cada moldura é uma tela de celular. Para cada conceito: a primeira tela (com ônibus de verdade e só com tabela), os estados, e o caminho para guardar. Use as abas para trocar, <b>Comparar</b> para ver os quatro lado a lado, e <b>A sua escolha</b> no fim.</p>
+<div class="key">
+<span><span class="bdg live"><i></i>ônibus de verdade</span> e uma <b>distância</b>: há um ônibus com GPS</span>
+<span><span class="bdg tab">só tabela</span> e uma <b>hora do relógio</b>: é só um horário de tabela</span>
+<span><b>para o Centro</b> é como se fala no dia a dia; <small class="dado">Filgueiras → Passos</small> é como a base chama o mesmo sentido, de ponta a ponta. O Centro fica no meio do trajeto e a base não diz isso sozinha (escolha 2).</span>
+</div>
+<p class="note"><b>Isto é um desenho, não o app.</b> Nada aqui busca dado ao vivo e os botões das telas não funcionam. Vêm da base: as linhas 151 e 100 e as suas pontas, o ponto Rua Orlando Riani 336, o carro 912, as últimas passagens de sábado (21:53 e 21:21) e as primeiras de domingo (05:18 e 05:31). São inventados para o desenho: os outros horários, a distância do ônibus, o ponto do Centro, os bairros do caminho e as outras linhas do ponto.</p>
+</div></header>
+<nav class="tabs" aria-label="Seções"><div class="wrap">
+<a href="#c1" data-go="c1">1 · Uma resposta só</a><a href="#c2" data-go="c2">2 · O dia inteiro</a><a href="#c3" data-go="c3">3 · A linha viva</a><a href="#c4" data-go="c4">4 · Onde estou</a><a href="#comparar" data-go="comparar">Comparar</a><a href="#pecas" data-go="pecas">Peças</a><a href="#escolha" data-go="escolha">A sua escolha</a>
+</div></nav>
+<main>
+<section class="view concept" data-view="c1" id="c1">
+<aside><p class="kick">Conceito 1 · a pergunta que organiza: Qual ônibus?</p><h2>Uma resposta só</h2><p>A tela inteira é de um ônibus guardado, em letra enorme, legível com o braço esticado e sol na tela. Os outros ficam embaixo, uma linha cada.</p>
+<h3 class="good">Faz bem</h3><ul><li>Confiar e ver onde está: a forma da tela muda, e a distância é a maior letra</li><li>Guardar: sentido pelas duas pontas com prova viva; ponto por "estou aqui", já do lado certo da rua</li><li>Sinal ruim: um carimbo, uma faixa</li></ul><h3 class="bad">Faz mal</h3><ul><li>Seguinte e última só aparecem para o destaque</li><li>Se o destaque for o ônibus errado, o olho tem de descer</li></ul>
+<h3>Risco principal</h3><p>O destaque errado. Com quatro ônibus guardados, a tela acerta um em quatro por sorte, até existir a regra da hora e do lugar.</p>
+<h3>Elementos da página</h3><ul><li>identidade do ônibus: número, o seu nome do sentido, as pontas da base, ponto</li><li>bloco da resposta em duas formas (distância / hora)</li><li>linha "se perder": seguinte e última</li><li>lista curta dos outros guardados</li></ul><p class="small">Comuns aos quatro: carimbo "dado das HH:MM:SS"; botão Atualizar, embaixo; botão Guardar, embaixo; faixa de aviso (sem rede, erro); gaveta de detalhe de um guardado.</p></aside>
+<div class="stage"><p class="subnav"><a href="#c1-primeira">A primeira tela</a><a href="#c1-estados">Os estados</a><a href="#c1-guardar">Guardar, passo a passo</a></p><h3 id="c1-primeira">A primeira tela</h3><div class="row"><figure class="shot" data-first="real">
+<figcaption>Com ônibus de verdade</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="id"><span class="num">151</span><div><b>para o Centro</b><small class="dado">Filgueiras → Passos</small><small>no ponto Rua Orlando Riani, 336</small></div></div><div class="hero live"><span class="bdg live"><i></i>ônibus de verdade</span><div class="big">a 5 pontos</div><div class="sub">visto há 40 s · carro 912</div><div class="pred">previsão 14:08 <span>pode errar</span></div></div><div class="miss"><div><small>se perder, o seguinte</small><b>16:20</b><span class="bdg tab">tabela</span></div><div><small>último de hoje</small><b>21:53</b><span class="bdg tab">tabela</span></div></div><div class="card list"><div class="lh">Seus outros ônibus</div>
+<div class="ln"><span class="num">100</span><span class="g">para o Centro<small class="dado">Filgueiras → Santa Luzia</small></span><span class="r"><b>14:40</b><span class="bdg tab">tabela</span></span></div>
+<div class="ln"><span class="num">151</span><span class="g">para o Filgueiras<small class="dado">Passos → Filgueiras</small></span><span class="r"><b>a 12 pontos</b><span class="bdg live"><i></i>de verdade</span></span></div>
+<div class="ln"><span class="num">100</span><span class="g">para o Filgueiras<small class="dado">Santa Luzia → Filgueiras</small></span><span class="r"><b>15:30</b><span class="bdg tab">tabela</span></span></div></div><div class="stamp">dado das 13:58:20</div></div><div class="bar"><button type="button" class="btn ">↻ Atualizar</button><button type="button" class="btn pri">+ Guardar</button></div></div></figure><figure class="shot" data-first="tab">
+<figcaption>Só tabela</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="id"><span class="num">151</span><div><b>para o Centro</b><small class="dado">Filgueiras → Passos</small><small>no ponto Rua Orlando Riani, 336</small></div></div><div class="hero tab"><span class="bdg tab">só tabela</span><div class="big">14:10</div><div class="sub">nenhum ônibus visto nesta viagem</div></div><div class="miss"><div><small>se perder, o seguinte</small><b>16:20</b><span class="bdg tab">tabela</span></div><div><small>último de hoje</small><b>21:53</b><span class="bdg tab">tabela</span></div></div><div class="card list"><div class="lh">Seus outros ônibus</div>
+<div class="ln"><span class="num">100</span><span class="g">para o Centro<small class="dado">Filgueiras → Santa Luzia</small></span><span class="r"><b>14:40</b><span class="bdg tab">tabela</span></span></div>
+<div class="ln"><span class="num">151</span><span class="g">para o Filgueiras<small class="dado">Passos → Filgueiras</small></span><span class="r"><b>a 12 pontos</b><span class="bdg live"><i></i>de verdade</span></span></div>
+<div class="ln"><span class="num">100</span><span class="g">para o Filgueiras<small class="dado">Santa Luzia → Filgueiras</small></span><span class="r"><b>15:30</b><span class="bdg tab">tabela</span></span></div></div><div class="stamp">dado das 13:58:20</div></div><div class="bar"><button type="button" class="btn ">↻ Atualizar</button><button type="button" class="btn pri">+ Guardar</button></div></div></figure></div>
+<h3 id="c1-estados">Os estados</h3><div class="row"><figure class="shot">
+<figcaption>Vazio: nada guardado</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="empty"><div class="glyph">151</div><h4>Nenhum ônibus guardado</h4><p>Guarde o primeiro: leva um minuto, e é melhor fazer estando no ponto.</p><button type="button" class="btn pri wide">Guardar meu primeiro ônibus</button></div></div></div></figure><figure class="shot">
+<figcaption>Sem rede</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>sem rede</span></div>
+<div class="scr"><div class="ban off" role="status"><b>Sem rede.</b> Mostrando o que eu sabia às 13:52.</div><div class="id"><span class="num">151</span><div><b>para o Centro</b><small class="dado">Filgueiras → Passos</small><small>no ponto Rua Orlando Riani, 336</small></div></div><div class="hero stale"><span class="bdg live"><i></i>visto às 13:52</span><div class="big">estava a 5 pontos</div><div class="sub">às 13:52 · não sei onde está agora</div><div class="pred">tabela neste ponto: <b>14:10</b></div></div><div class="miss"><div><small>se perder, o seguinte</small><b>16:20</b><span class="bdg tab">tabela</span></div><div><small>último de hoje</small><b>21:53</b><span class="bdg tab">tabela</span></div></div><div class="stamp">dado das 13:52:10 · há 6 min</div></div><div class="bar"><button type="button" class="btn ">↻ Atualizar</button><button type="button" class="btn pri">+ Guardar</button></div></div></figure><figure class="shot">
+<figcaption>Erro</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="id"><span class="num">151</span><div><b>para o Centro</b><small class="dado">Filgueiras → Passos</small><small>no ponto Rua Orlando Riani, 336</small></div></div><div class="hero err"><h4>Não consegui buscar o 151 agora</h4><p>A base da cidade não respondeu. O app está funcionando.</p><button type="button" class="btn wide">Tentar de novo</button></div><div class="miss"><div><small>se perder, o seguinte</small><b>16:20</b><span class="bdg tab">tabela</span></div><div><small>último de hoje</small><b>21:53</b><span class="bdg tab">tabela</span></div></div><p class="hint">Tabela guardada hoje às 07:10.</p></div><div class="bar"><button type="button" class="btn ">↻ Atualizar</button><button type="button" class="btn pri">+ Guardar</button></div></div></figure><figure class="shot">
+<figcaption>Carregando (primeira vez)</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="id"><span class="num">151</span><div><b>para o Centro</b><small class="dado">Filgueiras → Passos</small><small>no ponto Rua Orlando Riani, 336</small></div></div><div class="hero load"><div class="sk" style="width:40%;height:18px"></div><div class="sk" style="width:75%;height:44px"></div><div class="sk" style="width:60%;height:14px"></div></div><div class="miss"><div><div class="sk" style="width:70%;height:14px"></div><div class="sk" style="width:50%;height:22px"></div></div><div><div class="sk" style="width:70%;height:14px"></div><div class="sk" style="width:50%;height:22px"></div></div></div><div class="card list"><div class="sk" style="width:100%;height:36px"></div><div class="sk" style="width:100%;height:36px"></div><div class="sk" style="width:100%;height:36px"></div></div><div class="stamp">buscando…</div></div><div class="bar"><button type="button" class="btn ">↻ Atualizar</button><button type="button" class="btn pri">+ Guardar</button></div></div></figure><figure class="shot">
+<figcaption>Acabou por hoje</figcaption>
+<div class="phone"><div class="sb"><span>22:40</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="id"><span class="num">151</span><div><b>para o Centro</b><small class="dado">Filgueiras → Passos</small><small>no ponto Rua Orlando Riani, 336</small></div></div><div class="hero tab"><span class="bdg tab">tabela de amanhã</span><div class="eod">acabou por hoje</div><div class="big">05:18</div><div class="sub">primeiro de amanhã, domingo · depois 08:03</div></div><p class="hint">O último de hoje passou neste ponto às 21:53.</p><div class="stamp">dado das 22:40:05</div></div><div class="bar"><button type="button" class="btn ">↻ Atualizar</button><button type="button" class="btn pri">+ Guardar</button></div></div></figure></div>
+<h3 id="c1-guardar">Guardar, passo a passo</h3><div class="row"><figure class="shot">
+<figcaption>1. A linha</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="steph"><small>Guardar · passo 1 de 4</small><h4>Qual é o número da linha?</h4></div>
+<div class="field"><span>151</span><i></i></div>
+<div class="card list"><div class="ln sel"><span class="num">151</span><span class="g"><b>Filgueiras</b></span><span class="chk">✓</span></div>
+<div class="ln"><span class="num">152</span><span class="g">outra linha</span></div></div>
+<p class="hint">Só o número. O sentido e o ponto vêm depois.</p><div class="keys"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span></span><span>0</span><span>⌫</span></div></div></div></figure><figure class="shot">
+<figcaption>2. O sentido</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="steph"><small>Guardar · passo 2 de 4</small><h4>Para que lado você vai?</h4><p>Linha 151. Toque no seu sentido.</p></div>
+<div class="opt sel"><span class="chk">✓</span><h5>Filgueiras → Passos</h5><div class="ft"><span><small>sai de</small>R. Manoel Teixeira Salgado<em>Filgueiras</em></span><i></i><span><small>termina em</small>R. Belmiro Braga<em>Passos</em></span></div><div class="proof">no caminho: Grama · <b>Centro</b></div><div class="proof"><span class="bdg live"><i></i>agora</span> carro 912 neste sentido, na Rua Orlando Riani</div></div>
+<div class="opt"><h5>Passos → Filgueiras</h5><div class="ft"><span><small>sai de</small>R. Belmiro Braga<em>Passos</em></span><i></i><span><small>termina em</small>R. Manoel Teixeira Salgado<em>Filgueiras</em></span></div><div class="proof">no caminho: <b>Centro</b> · Grama</div><div class="proof">nenhum ônibus neste sentido agora</div></div></div><div class="bar"><button type="button" class="btn ">Voltar</button><button type="button" class="btn pri">Continuar</button></div></div></figure><figure class="shot">
+<figcaption>3. O ponto</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="steph"><small>Guardar · passo 3 de 4</small><h4>Onde você pega?</h4><p>151, Filgueiras → Passos.</p></div>
+<button type="button" class="btn pri wide">◎ Estou no ponto agora</button>
+<div class="card list"><div class="lh">Pontos deste sentido perto de você</div>
+<div class="ln sel"><span class="dist">20 m</span><span class="g"><b>Rua Orlando Riani, 336</b></span><span class="chk">✓</span></div>
+<div class="ln"><span class="dist">310 m</span><span class="g">Rua Orlando Riani, 610</span></div></div>
+<p class="hint">Só pontos deste sentido: o do outro lado da rua, a 62 m, nem aparece.</p>
+<button type="button" class="btn wide">Marcar no mapa</button><button type="button" class="btn wide">Ver a lista de pontos</button></div><div class="bar"><button type="button" class="btn ">Voltar</button><button type="button" class="btn pri">Continuar</button></div></div></figure><figure class="shot">
+<figcaption>4. Dar nome e confirmar</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="steph"><small>Guardar · passo 4 de 4</small><h4>É este?</h4><p>Vai aparecer assim ao abrir o app.</p></div><div class="card"><div class="lh">Como você chama este sentido?</div><div class="chips"><span class="chip on">para o Centro</span><span class="chip">para Passos</span><span class="chip">descendo</span><span class="chip">escrever…</span></div><small class="hint">Sugestões: bairros por onde ele passa depois do seu ponto. Na base o sentido se chama <small class="dado">Filgueiras → Passos</small></small></div><div class="id"><span class="num">151</span><div><b>para o Centro</b><small class="dado">Filgueiras → Passos</small><small>no ponto Rua Orlando Riani, 336</small></div></div><div class="hero live"><span class="bdg live"><i></i>ônibus de verdade</span><div class="big">a 5 pontos</div><div class="sub">visto há 40 s · carro 912</div><div class="pred">previsão 14:08 <span>pode errar</span></div></div></div><div class="bar"><button type="button" class="btn ">Voltar</button><button type="button" class="btn pri">Guardar este ônibus</button></div></div></figure></div></div></section>
+<section class="view concept" data-view="c2" id="c2">
+<aside><p class="kick">Conceito 2 · a pergunta que organiza: Que horas?</p><h2>O dia inteiro</h2><p>Com 7 ou 8 saídas por dia, o dia de um ônibus cabe numa régua: todas as passagens de hoje no ponto, e um traço no agora. "Quando passa" e "e se eu perder" saem do mesmo desenho.</p>
+<h3 class="good">Faz bem</h3><ul><li>O custo de perder: vê-se o buraco de horas entre um e outro</li><li>Sem toque: três ônibus por tela, todos respondidos</li><li>Sem rede: a régua de tabela vale o dia todo</li></ul><h3 class="bad">Faz mal</h3><ul><li>Confiar: real x tabela mora numa bolinha pequena</li><li>Onde o ônibus está: uma linha miúda no meio dos horários</li><li>Sentido pelo horário só serve a quem decorou a tabela</li><li>A base só entrega o que resta de hoje: as marcas do que já passou saem da tabela guardada</li></ul>
+<h3>Risco principal</h3><p>Responde bem ao que é menos incerto (a tabela) e mal ao que dói. Uma régua cheia de horários passa impressão de precisão onde só 1 de 6 horários tinha ônibus de verdade.</p>
+<h3>Elementos da página</h3><ul><li>cabeçalho com o dia e a hora</li><li>por ônibus: identidade + régua + frase da próxima</li><li>régua: marcas (passou, real, tabela) e traço do agora</li><li>próxima, seguinte e última por extenso</li><li>legenda fixa das marcas</li></ul><p class="small">Comuns aos quatro: carimbo "dado das HH:MM:SS"; botão Atualizar, embaixo; botão Guardar, embaixo; faixa de aviso (sem rede, erro); gaveta de detalhe de um guardado.</p></aside>
+<div class="stage"><p class="subnav"><a href="#c2-primeira">A primeira tela</a><a href="#c2-estados">Os estados</a><a href="#c2-guardar">Guardar, passo a passo</a></p><h3 id="c2-primeira">A primeira tela</h3><div class="row"><figure class="shot" data-first="real">
+<figcaption>Com ônibus de verdade (1ª e 3ª faixas)</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="dayh"><b>Hoje, sábado</b><span>agora 13:58</span></div>
+<div class="card"><div class="id"><span class="num">151</span><div><b>para o Centro</b><small class="dado">Filgueiras → Passos</small><small>Rua Orlando Riani, 336</small></div></div><div class="ruler"><i class="mk p" style="left:1.7%"></i><i class="mk p" style="left:13.9%"></i><i class="mk p" style="left:26.9%"></i><i class="mk p" style="left:38.9%"></i><i class="mk l" style="left:50.9%"></i><i class="mk t" style="left:63.0%"></i><i class="mk t" style="left:93.8%"></i><i class="now" style="left:49.8%"><em>agora</em></i></div><div class="r3"><div><small>próxima</small><b>14:10</b></div><div><small>seguinte</small><b>16:20</b></div><div><small>última</small><b>21:53</b></div></div><div class="phr"><span class="bdg live"><i></i>de verdade</span> a 5 pontos · visto há 40 s</div></div>
+<div class="card"><div class="id"><span class="num">100</span><div><b>para o Centro</b><small class="dado">Filgueiras → Santa Luzia</small><small>Rua Orlando Riani, 336</small></div></div><div class="ruler"><i class="mk p" style="left:6.5%"></i><i class="mk p" style="left:15.7%"></i><i class="mk p" style="left:25.9%"></i><i class="mk p" style="left:41.7%"></i><i class="mk t" style="left:53.7%"></i><i class="mk t" style="left:66.7%"></i><i class="mk t" style="left:79.6%"></i><i class="mk t" style="left:90.8%"></i><i class="now" style="left:49.8%"><em>agora</em></i></div><div class="r3"><div><small>próxima</small><b>14:40</b></div><div><small>seguinte</small><b>17:00</b></div><div><small>última</small><b>21:21</b></div></div><div class="phr"><span class="bdg tab">só tabela</span> 14:40, nenhum ônibus visto</div></div>
+<div class="card"><div class="id"><span class="num">151</span><div><b>para o Filgueiras</b><small class="dado">Passos → Filgueiras</small><small>Av. Getúlio Vargas, 200</small></div></div><div class="ruler"><i class="mk p" style="left:8.8%"></i><i class="mk p" style="left:20.4%"></i><i class="mk p" style="left:33.3%"></i><i class="mk p" style="left:44.9%"></i><i class="mk l" style="left:56.0%"></i><i class="mk t" style="left:67.6%"></i><i class="mk t" style="left:100.0%"></i><i class="now" style="left:49.8%"><em>agora</em></i></div><div class="r3"><div><small>próxima</small><b>15:05</b></div><div><small>seguinte</small><b>17:10</b></div><div><small>última</small><b>23:00</b></div></div><div class="phr"><span class="bdg live"><i></i>de verdade</span> a 12 pontos · visto há 1 min</div></div>
+<div class="legend"><span><i class="mk p"></i>passou</span><span><i class="mk l"></i>ônibus de verdade</span><span><i class="mk t"></i>só tabela</span></div><div class="stamp">dado das 13:58:20</div></div><div class="bar"><button type="button" class="btn ">↻ Atualizar</button><button type="button" class="btn pri">+ Guardar</button></div></div></figure><figure class="shot" data-first="tab">
+<figcaption>Só tabela</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="dayh"><b>Hoje, sábado</b><span>agora 13:58</span></div>
+<div class="card"><div class="id"><span class="num">151</span><div><b>para o Centro</b><small class="dado">Filgueiras → Passos</small><small>Rua Orlando Riani, 336</small></div></div><div class="ruler"><i class="mk p" style="left:1.7%"></i><i class="mk p" style="left:13.9%"></i><i class="mk p" style="left:26.9%"></i><i class="mk p" style="left:38.9%"></i><i class="mk t" style="left:50.9%"></i><i class="mk t" style="left:63.0%"></i><i class="mk t" style="left:93.8%"></i><i class="now" style="left:49.8%"><em>agora</em></i></div><div class="r3"><div><small>próxima</small><b>14:10</b></div><div><small>seguinte</small><b>16:20</b></div><div><small>última</small><b>21:53</b></div></div><div class="phr"><span class="bdg tab">só tabela</span> 14:10, nenhum ônibus visto</div></div>
+<div class="card"><div class="id"><span class="num">100</span><div><b>para o Centro</b><small class="dado">Filgueiras → Santa Luzia</small><small>Rua Orlando Riani, 336</small></div></div><div class="ruler"><i class="mk p" style="left:6.5%"></i><i class="mk p" style="left:15.7%"></i><i class="mk p" style="left:25.9%"></i><i class="mk p" style="left:41.7%"></i><i class="mk t" style="left:53.7%"></i><i class="mk t" style="left:66.7%"></i><i class="mk t" style="left:79.6%"></i><i class="mk t" style="left:90.8%"></i><i class="now" style="left:49.8%"><em>agora</em></i></div><div class="r3"><div><small>próxima</small><b>14:40</b></div><div><small>seguinte</small><b>17:00</b></div><div><small>última</small><b>21:21</b></div></div><div class="phr"><span class="bdg tab">só tabela</span> 14:40, nenhum ônibus visto</div></div>
+<div class="card"><div class="id"><span class="num">151</span><div><b>para o Filgueiras</b><small class="dado">Passos → Filgueiras</small><small>Av. Getúlio Vargas, 200</small></div></div><div class="ruler"><i class="mk p" style="left:8.8%"></i><i class="mk p" style="left:20.4%"></i><i class="mk p" style="left:33.3%"></i><i class="mk p" style="left:44.9%"></i><i class="mk t" style="left:56.0%"></i><i class="mk t" style="left:67.6%"></i><i class="mk t" style="left:100.0%"></i><i class="now" style="left:49.8%"><em>agora</em></i></div><div class="r3"><div><small>próxima</small><b>15:05</b></div><div><small>seguinte</small><b>17:10</b></div><div><small>última</small><b>23:00</b></div></div><div class="phr"><span class="bdg tab">só tabela</span> 15:05, nenhum ônibus visto</div></div>
+<div class="legend"><span><i class="mk p"></i>passou</span><span><i class="mk l"></i>ônibus de verdade</span><span><i class="mk t"></i>só tabela</span></div><div class="stamp">dado das 13:58:20</div></div><div class="bar"><button type="button" class="btn ">↻ Atualizar</button><button type="button" class="btn pri">+ Guardar</button></div></div></figure></div>
+<h3 id="c2-estados">Os estados</h3><div class="row"><figure class="shot">
+<figcaption>Vazio: nada guardado</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="dayh"><b>Hoje, sábado</b><span>agora 13:58</span></div><div class="card ghost"><div class="id"><span class="num">···</span><div><b>para onde</b><small>o seu ponto</small></div></div><div class="ruler"><i class="mk t" style="left:1.7%"></i><i class="mk t" style="left:13.9%"></i><i class="mk t" style="left:26.9%"></i><i class="mk t" style="left:38.9%"></i><i class="mk t" style="left:50.9%"></i><i class="mk t" style="left:63.0%"></i><i class="mk t" style="left:93.8%"></i></div></div><div class="legend"><span><i class="mk p"></i>passou</span><span><i class="mk l"></i>ônibus de verdade</span><span><i class="mk t"></i>só tabela</span></div><div class="empty low"><h4>Aqui fica o dia de cada ônibus seu</h4><p>Nenhum guardado ainda.</p><button type="button" class="btn pri wide">Guardar meu primeiro ônibus</button></div></div></div></figure><figure class="shot">
+<figcaption>Sem rede</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>sem rede</span></div>
+<div class="scr"><div class="ban off" role="status"><b>Sem rede.</b> Horários da tabela guardada hoje às 07:10. Não sei dos ônibus de verdade.</div><div class="dayh"><b>Hoje, sábado</b><span>agora 13:58</span></div>
+<div class="card"><div class="id"><span class="num">151</span><div><b>para o Centro</b><small class="dado">Filgueiras → Passos</small><small>Rua Orlando Riani, 336</small></div></div><div class="ruler"><i class="mk p" style="left:1.7%"></i><i class="mk p" style="left:13.9%"></i><i class="mk p" style="left:26.9%"></i><i class="mk p" style="left:38.9%"></i><i class="mk t" style="left:50.9%"></i><i class="mk t" style="left:63.0%"></i><i class="mk t" style="left:93.8%"></i><i class="now" style="left:49.8%"><em>agora</em></i></div><div class="r3"><div><small>próxima</small><b>14:10</b></div><div><small>seguinte</small><b>16:20</b></div><div><small>última</small><b>21:53</b></div></div><div class="phr"><span class="bdg tab">só tabela</span> 14:10 · às 13:52 havia um ônibus a 5 pontos</div></div>
+<div class="card"><div class="id"><span class="num">100</span><div><b>para o Centro</b><small class="dado">Filgueiras → Santa Luzia</small><small>Rua Orlando Riani, 336</small></div></div><div class="ruler"><i class="mk p" style="left:6.5%"></i><i class="mk p" style="left:15.7%"></i><i class="mk p" style="left:25.9%"></i><i class="mk p" style="left:41.7%"></i><i class="mk t" style="left:53.7%"></i><i class="mk t" style="left:66.7%"></i><i class="mk t" style="left:79.6%"></i><i class="mk t" style="left:90.8%"></i><i class="now" style="left:49.8%"><em>agora</em></i></div><div class="r3"><div><small>próxima</small><b>14:40</b></div><div><small>seguinte</small><b>17:00</b></div><div><small>última</small><b>21:21</b></div></div><div class="phr"><span class="bdg tab">só tabela</span> 14:40</div></div><div class="stamp">tabela das 07:10 · posição das 13:52</div></div><div class="bar"><button type="button" class="btn ">↻ Atualizar</button><button type="button" class="btn pri">+ Guardar</button></div></div></figure><figure class="shot">
+<figcaption>Erro</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="dayh"><b>Hoje, sábado</b><span>agora 13:58</span></div>
+<div class="card"><div class="id"><span class="num">151</span><div><b>para o Centro</b><small class="dado">Filgueiras → Passos</small><small>Rua Orlando Riani, 336</small></div></div><div class="ruler"><i class="mk p" style="left:1.7%"></i><i class="mk p" style="left:13.9%"></i><i class="mk p" style="left:26.9%"></i><i class="mk p" style="left:38.9%"></i><i class="mk t" style="left:50.9%"></i><i class="mk t" style="left:63.0%"></i><i class="mk t" style="left:93.8%"></i><i class="now" style="left:49.8%"><em>agora</em></i></div><div class="r3"><div><small>próxima</small><b>14:10</b></div><div><small>seguinte</small><b>16:20</b></div><div><small>última</small><b>21:53</b></div></div><div class="phr"><span class="errt">Não consegui ver se há ônibus na rua.</span></div></div>
+<div class="hero err"><h4>O servidor do app falhou</h4><p>Os horários acima são da tabela guardada. Nenhuma marca de ônibus de verdade está sendo mostrada.</p><button type="button" class="btn wide">Tentar de novo</button></div></div><div class="bar"><button type="button" class="btn ">↻ Atualizar</button><button type="button" class="btn pri">+ Guardar</button></div></div></figure><figure class="shot">
+<figcaption>Carregando</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="dayh"><b>Hoje, sábado</b><span>agora 13:58</span></div>
+<div class="card"><div class="id"><span class="num">151</span><div><b>para o Centro</b><small class="dado">Filgueiras → Passos</small><small>Rua Orlando Riani, 336</small></div></div><div class="ruler"><i class="mk p" style="left:1.7%"></i><i class="mk p" style="left:13.9%"></i><i class="mk p" style="left:26.9%"></i><i class="mk p" style="left:38.9%"></i><i class="mk t" style="left:50.9%"></i><i class="mk t" style="left:63.0%"></i><i class="mk t" style="left:93.8%"></i><i class="now" style="left:49.8%"><em>agora</em></i></div><div class="r3"><div><small>próxima</small><b>14:10</b></div><div><small>seguinte</small><b>16:20</b></div><div><small>última</small><b>21:53</b></div></div><div class="phr"><div class="sk" style="width:70%;height:14px"></div></div></div>
+<div class="card"><div class="id"><span class="num">100</span><div><b>para o Centro</b><small class="dado">Filgueiras → Santa Luzia</small><small>Rua Orlando Riani, 336</small></div></div><div class="ruler"><i class="mk p" style="left:6.5%"></i><i class="mk p" style="left:15.7%"></i><i class="mk p" style="left:25.9%"></i><i class="mk p" style="left:41.7%"></i><i class="mk t" style="left:53.7%"></i><i class="mk t" style="left:66.7%"></i><i class="mk t" style="left:79.6%"></i><i class="mk t" style="left:90.8%"></i><i class="now" style="left:49.8%"><em>agora</em></i></div><div class="r3"><div><small>próxima</small><b>14:40</b></div><div><small>seguinte</small><b>17:00</b></div><div><small>última</small><b>21:21</b></div></div><div class="phr"><div class="sk" style="width:70%;height:14px"></div></div></div>
+<p class="hint">A tabela aparece na hora. Procurando os ônibus de verdade…</p></div><div class="bar"><button type="button" class="btn ">↻ Atualizar</button><button type="button" class="btn pri">+ Guardar</button></div></div></figure><figure class="shot">
+<figcaption>Acabou por hoje</figcaption>
+<div class="phone"><div class="sb"><span>22:40</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="dayh"><b>Hoje, sábado</b><span>agora 22:40</span></div>
+<div class="card"><div class="id"><span class="num">151</span><div><b>para o Centro</b><small class="dado">Filgueiras → Passos</small><small>Rua Orlando Riani, 336</small></div></div><div class="ruler"><i class="mk p" style="left:1.7%"></i><i class="mk p" style="left:13.9%"></i><i class="mk p" style="left:26.9%"></i><i class="mk p" style="left:38.9%"></i><i class="mk p" style="left:50.9%"></i><i class="mk p" style="left:63.0%"></i><i class="mk p" style="left:93.8%"></i><i class="now" style="left:98.1%"><em>agora</em></i></div><div class="r3"><div><small>hoje</small><b>acabou</b></div><div><small>amanhã, primeiro</small><b>05:18</b></div><div><small>amanhã, seguinte</small><b>08:03</b></div></div><div class="phr"><span class="bdg tab">tabela de amanhã</span> primeiro de amanhã, domingo: 05:18</div></div>
+<div class="card"><div class="id"><span class="num">100</span><div><b>para o Centro</b><small class="dado">Filgueiras → Santa Luzia</small><small>Rua Orlando Riani, 336</small></div></div><div class="ruler"><i class="mk p" style="left:6.5%"></i><i class="mk p" style="left:15.7%"></i><i class="mk p" style="left:25.9%"></i><i class="mk p" style="left:41.7%"></i><i class="mk p" style="left:53.7%"></i><i class="mk p" style="left:66.7%"></i><i class="mk p" style="left:79.6%"></i><i class="mk p" style="left:90.8%"></i><i class="now" style="left:98.1%"><em>agora</em></i></div><div class="r3"><div><small>hoje</small><b>acabou</b></div><div><small>amanhã, primeiro</small><b>05:31</b></div><div><small>amanhã, seguinte</small><b>07:41</b></div></div><div class="phr"><span class="bdg tab">tabela de amanhã</span> primeiro de amanhã, domingo: 05:31</div></div><div class="stamp">dado das 22:40:05</div></div><div class="bar"><button type="button" class="btn ">↻ Atualizar</button><button type="button" class="btn pri">+ Guardar</button></div></div></figure></div>
+<h3 id="c2-guardar">Guardar, passo a passo</h3><div class="row"><figure class="shot">
+<figcaption>1. A linha</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="steph"><small>Guardar · passo 1 de 4</small><h4>Qual é o número da linha?</h4></div>
+<div class="field"><span>151</span><i></i></div>
+<div class="card list"><div class="ln sel"><span class="num">151</span><span class="g"><b>Filgueiras</b></span><span class="chk">✓</span></div>
+<div class="ln"><span class="num">152</span><span class="g">outra linha</span></div></div>
+<p class="hint">Só o número. O sentido e o ponto vêm depois.</p><div class="keys"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span></span><span>0</span><span>⌫</span></div></div></div></figure><figure class="shot">
+<figcaption>2. O sentido, pela régua</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="steph"><small>Guardar · passo 2 de 4</small><h4>Qual é o seu?</h4><p>Linha 151. Cada sentido com a ponta de onde sai e as saídas de hoje.</p></div>
+<div class="opt sel"><span class="chk">✓</span><h5>sai do Filgueiras</h5><small class="ad">R. Manoel Teixeira Salgado · termina em Passos</small><div class="ruler"><i class="mk t" style="left:0.0%"></i><i class="mk t" style="left:12.0%"></i><i class="mk t" style="left:25.0%"></i><i class="mk t" style="left:37.0%"></i><i class="mk t" style="left:49.1%"></i><i class="mk t" style="left:61.1%"></i><i class="mk t" style="left:92.1%"></i></div><div class="times">05:00 · <b>07:10</b> · 09:30 · 11:40 · 13:50 · 16:00 · 21:35</div></div>
+<div class="opt"><h5>sai de Passos</h5><small class="ad">R. Belmiro Braga · termina no Filgueiras</small><div class="ruler"><i class="mk t" style="left:6.9%"></i><i class="mk t" style="left:18.5%"></i><i class="mk t" style="left:31.5%"></i><i class="mk t" style="left:43.1%"></i><i class="mk t" style="left:54.2%"></i><i class="mk t" style="left:68.1%"></i><i class="mk t" style="left:99.1%"></i></div><div class="times">06:15 · 08:20 · 10:40 · 12:45 · 14:45 · 17:15 · 22:50</div></div>
+<p class="hint">"O das sete e dez é o meu."</p></div><div class="bar"><button type="button" class="btn ">Voltar</button><button type="button" class="btn pri">Continuar</button></div></div></figure><figure class="shot">
+<figcaption>3. O ponto, no traçado</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="steph"><small>Guardar · passo 3 de 4</small><h4>Toque onde você embarca</h4><p>O traçado do 151 saindo do Filgueiras.</p></div><svg class="map" viewBox="0 0 330 250" role="img" aria-label="Mapa com o traçado da linha e os pontos">
+<rect width="330" height="250" fill="var(--map)"/>
+<g stroke="var(--street)" stroke-width="12" fill="none" stroke-linecap="round"><path d="M-10 60H340"/><path d="M-10 178H340"/><path d="M84 -10V260"/><path d="M246 -10V260"/><path d="M-10 250L340 96"/></g>
+<path d="M18 28 L48 74 L72 112 L120 140 L172 150 L228 164 L270 190 L312 222" fill="none" stroke="var(--accent)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="18" cy="28" r="6" fill="#fff" stroke="var(--accent)" stroke-width="3"/><circle cx="48" cy="74" r="11" fill="var(--accent)" stroke="var(--accent)" stroke-width="3"/><circle cx="72" cy="112" r="6" fill="#fff" stroke="var(--accent)" stroke-width="3"/><circle cx="120" cy="140" r="6" fill="#fff" stroke="var(--accent)" stroke-width="3"/><circle cx="172" cy="150" r="6" fill="#fff" stroke="var(--accent)" stroke-width="3"/><circle cx="228" cy="164" r="6" fill="#fff" stroke="var(--accent)" stroke-width="3"/><circle cx="270" cy="190" r="6" fill="#fff" stroke="var(--accent)" stroke-width="3"/><circle cx="312" cy="222" r="6" fill="#fff" stroke="var(--accent)" stroke-width="3"/>
+
+<circle cx="56" cy="86" r="22" fill="none" stroke="var(--ink)" stroke-width="2" stroke-dasharray="4 4"/><text x="82" y="72" font-size="12" font-weight="700" fill="var(--ink)">seu toque</text>
+
+</svg>
+<div class="card list"><div class="ln sel"><span class="g"><small>ponto mais perto do toque</small><b>Rua Orlando Riani, 336</b></span><span class="chk">✓</span></div></div>
+<button type="button" class="btn wide">◎ É aqui onde estou</button></div><div class="bar"><button type="button" class="btn ">Voltar</button><button type="button" class="btn pri">Continuar</button></div></div></figure><figure class="shot">
+<figcaption>4. Dar nome e confirmar</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="steph"><small>Guardar · passo 4 de 4</small><h4>É este?</h4><p>Horários já calculados para o seu ponto.</p></div><div class="card"><div class="lh">Como você chama este sentido?</div><div class="chips"><span class="chip on">para o Centro</span><span class="chip">para Passos</span><span class="chip">descendo</span><span class="chip">escrever…</span></div><small class="hint">Sugestões: bairros por onde ele passa depois do seu ponto. Na base o sentido se chama <small class="dado">Filgueiras → Passos</small></small></div>
+<div class="card"><div class="id"><span class="num">151</span><div><b>para o Centro</b><small class="dado">Filgueiras → Passos</small><small>Rua Orlando Riani, 336</small></div></div><div class="ruler"><i class="mk p" style="left:1.7%"></i><i class="mk p" style="left:13.9%"></i><i class="mk p" style="left:26.9%"></i><i class="mk p" style="left:38.9%"></i><i class="mk l" style="left:50.9%"></i><i class="mk t" style="left:63.0%"></i><i class="mk t" style="left:93.8%"></i><i class="now" style="left:49.8%"><em>agora</em></i></div><div class="r3"><div><small>próxima</small><b>14:10</b></div><div><small>seguinte</small><b>16:20</b></div><div><small>última</small><b>21:53</b></div></div><div class="phr"><span class="bdg live"><i></i>de verdade</span> a 5 pontos · visto há 40 s</div></div></div><div class="bar"><button type="button" class="btn ">Voltar</button><button type="button" class="btn pri">Guardar este ônibus</button></div></div></figure></div></div></section>
+<section class="view concept" data-view="c3" id="c3">
+<aside><p class="kick">Conceito 3 · a pergunta que organiza: Onde o ônibus está?</p><h2>A linha viva</h2><p>A tela mostra o fato, não a previsão: a linha como uma fila de pontos, o ônibus de verdade andando nela e o seu ponto marcado. A previsão em minutos vira coadjuvante.</p>
+<h3 class="good">Faz bem</h3><ul><li>Confiar: há um ônibus desenhado ou não há</li><li>Onde está: é o próprio desenho, e "a N pontos" sai pronto da base</li><li>Sentido: a fila mostra as duas pontas e o Centro no meio</li></ul><h3 class="bad">Faz mal</h3><ul><li>Sem toque: só dois ônibus por tela</li><li>Custo de perder vira uma linha de rodapé</li><li>Sem rede: ônibus desenhado em posição velha engana</li></ul>
+<h3>Risco principal</h3><p>Com 7 saídas por dia, a fila fica vazia quase o dia todo. O melhor desenho aparece poucos minutos por viagem.</p>
+<h3>Elementos da página</h3><ul><li>identidade do ônibus</li><li>fila de pontos: ponto comum, o meu ponto, o ônibus</li><li>nomes das duas pontas e do meio</li><li>frase do fato: distância, idade do GPS, rua</li><li>previsão com ressalva</li><li>linha de tabela: próxima, seguinte, última</li><li>seletor de par (os que não cabem)</li></ul><p class="small">Comuns aos quatro: carimbo "dado das HH:MM:SS"; botão Atualizar, embaixo; botão Guardar, embaixo; faixa de aviso (sem rede, erro); gaveta de detalhe de um guardado.</p></aside>
+<div class="stage"><p class="subnav"><a href="#c3-primeira">A primeira tela</a><a href="#c3-estados">Os estados</a><a href="#c3-guardar">Guardar, passo a passo</a></p><h3 id="c3-primeira">A primeira tela</h3><div class="row"><figure class="shot" data-first="real">
+<figcaption>Com ônibus de verdade (em cima)</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="seg"><span class="on">para o Centro</span><span>para o Filgueiras</span></div><div class="card"><div class="id"><span class="num">151</span><div><b>para o Centro</b><small class="dado">Filgueiras → Passos</small></div></div><div class="ends"><span>Filgueiras</span><span class="midl">· Centro ·</span><span>Passos</span></div><div class="strip"><i class="d" style="left:0.0%"></i><i class="d" style="left:8.3%"></i><i class="d" style="left:16.7%"></i><i class="d" style="left:25.0%"></i><i class="d" style="left:33.3%"></i><i class="d" style="left:41.7%"></i><i class="d" style="left:50.0%"></i><i class="d" style="left:58.3%"></i><i class="me" style="left:66.7%"></i><i class="d" style="left:75.0%"></i><i class="d" style="left:83.3%"></i><i class="d" style="left:91.7%"></i><i class="d" style="left:100.0%"></i><b class="bus" style="left:25.0%">912</b><span class="lb up" style="left:25.0%">ônibus</span><span class="lb" style="left:66.7%">você</span></div><div class="fact"><span class="bdg live"><i></i>ônibus de verdade</span><div class="mid">a 5 pontos de você</div><div class="sub">visto há 40 s · previsão 14:08 <span class="may">pode errar</span></div></div><div class="foot">depois <b>16:20</b> · última <b>21:53</b> <span class="bdg tab">tabela</span></div></div><div class="card"><div class="id"><span class="num">100</span><div><b>para o Centro</b><small class="dado">Filgueiras → Santa Luzia</small></div></div><div class="ends"><span>Filgueiras</span><span class="midl">· Centro ·</span><span>Santa Luzia</span></div><div class="strip"><i class="d" style="left:0.0%"></i><i class="d" style="left:8.3%"></i><i class="d" style="left:16.7%"></i><i class="d" style="left:25.0%"></i><i class="d" style="left:33.3%"></i><i class="d" style="left:41.7%"></i><i class="d" style="left:50.0%"></i><i class="d" style="left:58.3%"></i><i class="me" style="left:66.7%"></i><i class="d" style="left:75.0%"></i><i class="d" style="left:83.3%"></i><i class="d" style="left:91.7%"></i><i class="d" style="left:100.0%"></i><span class="lb" style="left:66.7%">você</span></div><div class="fact"><span class="bdg tab">só tabela</span><div class="mid">14:40</div><div class="sub">nenhum ônibus na rua agora</div></div><div class="foot">depois <b>17:00</b> · última <b>21:21</b> <span class="bdg tab">tabela</span></div></div><div class="stamp">dado das 13:58:20</div></div><div class="bar"><button type="button" class="btn ">↻ Atualizar</button><button type="button" class="btn pri">+ Guardar</button></div></div></figure><figure class="shot" data-first="tab">
+<figcaption>Só tabela</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="seg"><span class="on">para o Centro</span><span>para o Filgueiras</span></div><div class="card"><div class="id"><span class="num">151</span><div><b>para o Centro</b><small class="dado">Filgueiras → Passos</small></div></div><div class="ends"><span>Filgueiras</span><span class="midl">· Centro ·</span><span>Passos</span></div><div class="strip"><i class="d" style="left:0.0%"></i><i class="d" style="left:8.3%"></i><i class="d" style="left:16.7%"></i><i class="d" style="left:25.0%"></i><i class="d" style="left:33.3%"></i><i class="d" style="left:41.7%"></i><i class="d" style="left:50.0%"></i><i class="d" style="left:58.3%"></i><i class="me" style="left:66.7%"></i><i class="d" style="left:75.0%"></i><i class="d" style="left:83.3%"></i><i class="d" style="left:91.7%"></i><i class="d" style="left:100.0%"></i><span class="lb" style="left:66.7%">você</span></div><div class="fact"><span class="bdg tab">só tabela</span><div class="mid">14:10</div><div class="sub">nenhum ônibus na rua agora</div></div><div class="foot">depois <b>16:20</b> · última <b>21:53</b> <span class="bdg tab">tabela</span></div></div><div class="card"><div class="id"><span class="num">100</span><div><b>para o Centro</b><small class="dado">Filgueiras → Santa Luzia</small></div></div><div class="ends"><span>Filgueiras</span><span class="midl">· Centro ·</span><span>Santa Luzia</span></div><div class="strip"><i class="d" style="left:0.0%"></i><i class="d" style="left:8.3%"></i><i class="d" style="left:16.7%"></i><i class="d" style="left:25.0%"></i><i class="d" style="left:33.3%"></i><i class="d" style="left:41.7%"></i><i class="d" style="left:50.0%"></i><i class="d" style="left:58.3%"></i><i class="me" style="left:66.7%"></i><i class="d" style="left:75.0%"></i><i class="d" style="left:83.3%"></i><i class="d" style="left:91.7%"></i><i class="d" style="left:100.0%"></i><span class="lb" style="left:66.7%">você</span></div><div class="fact"><span class="bdg tab">só tabela</span><div class="mid">14:40</div><div class="sub">nenhum ônibus na rua agora</div></div><div class="foot">depois <b>17:00</b> · última <b>21:21</b> <span class="bdg tab">tabela</span></div></div><div class="stamp">dado das 13:58:20</div></div><div class="bar"><button type="button" class="btn ">↻ Atualizar</button><button type="button" class="btn pri">+ Guardar</button></div></div></figure></div>
+<h3 id="c3-estados">Os estados</h3><div class="row"><figure class="shot">
+<figcaption>Vazio: nada guardado</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="card ghost"><div class="id"><span class="num">···</span><div><b>para onde</b></div></div><div class="ends"><span>uma ponta</span><span class="midl"></span><span>a outra</span></div><div class="strip"><i class="d" style="left:0.0%"></i><i class="d" style="left:8.3%"></i><i class="d" style="left:16.7%"></i><i class="d" style="left:25.0%"></i><i class="d" style="left:33.3%"></i><i class="d" style="left:41.7%"></i><i class="d" style="left:50.0%"></i><i class="d" style="left:58.3%"></i><i class="me" style="left:66.7%"></i><i class="d" style="left:75.0%"></i><i class="d" style="left:83.3%"></i><i class="d" style="left:91.7%"></i><i class="d" style="left:100.0%"></i><b class="bus" style="left:25.0%"></b><span class="lb up" style="left:25.0%">ônibus</span><span class="lb" style="left:66.7%">você</span></div></div><div class="empty low"><h4>Aqui você vê o seu ônibus chegando, ponto a ponto</h4><p>Nenhum guardado ainda.</p><button type="button" class="btn pri wide">Guardar meu primeiro ônibus</button></div></div></div></figure><figure class="shot">
+<figcaption>Sem rede</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>sem rede</span></div>
+<div class="scr"><div class="ban off" role="status"><b>Sem rede desde 13:52.</b> O ônibus saiu do desenho: não sei onde ele está.</div><div class="seg"><span class="on">para o Centro</span><span>para o Filgueiras</span></div><div class="card"><div class="id"><span class="num">151</span><div><b>para o Centro</b><small class="dado">Filgueiras → Passos</small></div></div><div class="ends"><span>Filgueiras</span><span class="midl">· Centro ·</span><span>Passos</span></div><div class="strip"><i class="d" style="left:0.0%"></i><i class="d" style="left:8.3%"></i><i class="d" style="left:16.7%"></i><i class="d" style="left:25.0%"></i><i class="d" style="left:33.3%"></i><i class="d" style="left:41.7%"></i><i class="d" style="left:50.0%"></i><i class="d" style="left:58.3%"></i><i class="me" style="left:66.7%"></i><i class="d" style="left:75.0%"></i><i class="d" style="left:83.3%"></i><i class="d" style="left:91.7%"></i><i class="d" style="left:100.0%"></i><b class="bus stale" style="left:25.0%">912</b><span class="lb up" style="left:25.0%">estava aqui</span><span class="lb" style="left:66.7%">você</span></div><div class="fact"><span class="bdg live"><i></i>visto às 13:52</span><div class="mid">estava a 5 pontos</div><div class="sub">última posição, de 6 min atrás</div></div><div class="foot">tabela guardada: <b>14:10</b> · depois <b>16:20</b></div></div><div class="stamp">dado das 13:52:10 · há 6 min</div></div><div class="bar"><button type="button" class="btn ">↻ Atualizar</button><button type="button" class="btn pri">+ Guardar</button></div></div></figure><figure class="shot">
+<figcaption>Erro</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="seg"><span class="on">para o Centro</span><span>para o Filgueiras</span></div><div class="card"><div class="id"><span class="num">151</span><div><b>para o Centro</b><small class="dado">Filgueiras → Passos</small></div></div><div class="ends"><span>Filgueiras</span><span class="midl">· Centro ·</span><span>Passos</span></div><div class="strip"><i class="d" style="left:0.0%"></i><i class="d" style="left:8.3%"></i><i class="d" style="left:16.7%"></i><i class="d" style="left:25.0%"></i><i class="d" style="left:33.3%"></i><i class="d" style="left:41.7%"></i><i class="d" style="left:50.0%"></i><i class="d" style="left:58.3%"></i><i class="me" style="left:66.7%"></i><i class="d" style="left:75.0%"></i><i class="d" style="left:83.3%"></i><i class="d" style="left:91.7%"></i><i class="d" style="left:100.0%"></i><span class="lb" style="left:66.7%">você</span></div><div class="hero err"><h4>Não sei se há ônibus na rua</h4><p>A base da cidade não respondeu. Isto não quer dizer que não há ônibus.</p><button type="button" class="btn wide">Tentar de novo</button></div><div class="foot">tabela guardada: <b>14:10</b> · depois <b>16:20</b></div></div></div><div class="bar"><button type="button" class="btn ">↻ Atualizar</button><button type="button" class="btn pri">+ Guardar</button></div></div></figure><figure class="shot">
+<figcaption>Carregando</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="seg"><span class="on">para o Centro</span><span>para o Filgueiras</span></div><div class="card"><div class="id"><span class="num">151</span><div><b>para o Centro</b><small class="dado">Filgueiras → Passos</small></div></div><div class="ends"><span>Filgueiras</span><span class="midl">· Centro ·</span><span>Passos</span></div><div class="strip"><i class="d" style="left:0.0%"></i><i class="d" style="left:8.3%"></i><i class="d" style="left:16.7%"></i><i class="d" style="left:25.0%"></i><i class="d" style="left:33.3%"></i><i class="d" style="left:41.7%"></i><i class="d" style="left:50.0%"></i><i class="d" style="left:58.3%"></i><i class="me" style="left:66.7%"></i><i class="d" style="left:75.0%"></i><i class="d" style="left:83.3%"></i><i class="d" style="left:91.7%"></i><i class="d" style="left:100.0%"></i><span class="lb" style="left:66.7%">você</span></div><div class="fact"><div class="sk" style="width:45%;height:18px"></div><div class="sk" style="width:70%;height:26px"></div><div class="sub">procurando ônibus na rua…</div></div></div><div class="card"><div class="id"><span class="num">100</span><div><b>para o Centro</b><small class="dado">Filgueiras → Santa Luzia</small></div></div><div class="ends"><span>Filgueiras</span><span class="midl">· Centro ·</span><span>Santa Luzia</span></div><div class="strip"><i class="d" style="left:0.0%"></i><i class="d" style="left:8.3%"></i><i class="d" style="left:16.7%"></i><i class="d" style="left:25.0%"></i><i class="d" style="left:33.3%"></i><i class="d" style="left:41.7%"></i><i class="d" style="left:50.0%"></i><i class="d" style="left:58.3%"></i><i class="me" style="left:66.7%"></i><i class="d" style="left:75.0%"></i><i class="d" style="left:83.3%"></i><i class="d" style="left:91.7%"></i><i class="d" style="left:100.0%"></i><span class="lb" style="left:66.7%">você</span></div><div class="fact"><div class="sk" style="width:45%;height:18px"></div><div class="sk" style="width:70%;height:26px"></div></div></div></div><div class="bar"><button type="button" class="btn ">↻ Atualizar</button><button type="button" class="btn pri">+ Guardar</button></div></div></figure><figure class="shot">
+<figcaption>Acabou por hoje</figcaption>
+<div class="phone"><div class="sb"><span>22:40</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="seg"><span class="on">para o Centro</span><span>para o Filgueiras</span></div><div class="card"><div class="id"><span class="num">151</span><div><b>para o Centro</b><small class="dado">Filgueiras → Passos</small></div></div><div class="ends"><span>Filgueiras</span><span class="midl">· Centro ·</span><span>Passos</span></div><div class="strip"><i class="d" style="left:0.0%"></i><i class="d" style="left:8.3%"></i><i class="d" style="left:16.7%"></i><i class="d" style="left:25.0%"></i><i class="d" style="left:33.3%"></i><i class="d" style="left:41.7%"></i><i class="d" style="left:50.0%"></i><i class="d" style="left:58.3%"></i><i class="me" style="left:66.7%"></i><i class="d" style="left:75.0%"></i><i class="d" style="left:83.3%"></i><i class="d" style="left:91.7%"></i><i class="d" style="left:100.0%"></i><span class="lb" style="left:66.7%">você</span></div><div class="fact"><span class="bdg tab">tabela de amanhã</span><div class="eod">acabou por hoje</div><div class="mid">amanhã 05:18</div><div class="sub">primeiro de domingo · depois 08:03</div></div><div class="foot">o último de hoje passou às <b>21:53</b></div></div><div class="stamp">dado das 22:40:05</div></div><div class="bar"><button type="button" class="btn ">↻ Atualizar</button><button type="button" class="btn pri">+ Guardar</button></div></div></figure></div>
+<h3 id="c3-guardar">Guardar, passo a passo</h3><div class="row"><figure class="shot">
+<figcaption>1. A linha</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="steph"><small>Guardar · passo 1 de 4</small><h4>Qual é o número da linha?</h4></div>
+<div class="field"><span>151</span><i></i></div>
+<div class="card list"><div class="ln sel"><span class="num">151</span><span class="g"><b>Filgueiras</b></span><span class="chk">✓</span></div>
+<div class="ln"><span class="num">152</span><span class="g">outra linha</span></div></div>
+<p class="hint">Só o número. O sentido e o ponto vêm depois.</p><div class="keys"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span></span><span>0</span><span>⌫</span></div></div></div></figure><figure class="shot">
+<figcaption>2. O sentido, tocando na ponta</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="steph"><small>Guardar · passo 2 de 4</small><h4>Para que lado você vai?</h4><p>Linha 151. Toque na ponta para onde o ônibus segue.</p></div>
+<div class="card"><div class="ends"><span>Filgueiras</span><span class="midl">· Centro ·</span><span>Passos</span></div><div class="strip"><i class="d" style="left:0.0%"></i><i class="d" style="left:10.0%"></i><i class="d" style="left:20.0%"></i><i class="d" style="left:30.0%"></i><i class="d" style="left:40.0%"></i><i class="d" style="left:50.0%"></i><i class="d" style="left:60.0%"></i><i class="d" style="left:70.0%"></i><i class="d" style="left:80.0%"></i><i class="d" style="left:90.0%"></i><i class="d" style="left:100.0%"></i><b class="bus" style="left:30.0%">912 →</b><span class="lb up" style="left:30.0%">ônibus</span></div><div class="two"><div class="opt"><small>ponta</small><h5>Filgueiras</h5><small class="ad">R. Manoel Teixeira Salgado</small></div><div class="opt sel"><span class="chk">✓</span><small>ponta</small><h5>Passos</h5><small class="ad">R. Belmiro Braga</small></div></div></div>
+<div class="card say"><b>Você vai no sentido de Passos, passando pelo Centro.</b> O ônibus sai de R. Manoel Teixeira Salgado e termina em R. Belmiro Braga. Há um agora neste sentido (carro 912).</div></div><div class="bar"><button type="button" class="btn ">Voltar</button><button type="button" class="btn pri">Continuar</button></div></div></figure><figure class="shot">
+<figcaption>3. O ponto, andando na fila</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="steph"><small>Guardar · passo 3 de 4</small><h4>Qual é o seu ponto?</h4><p>Na ordem em que o ônibus passa.</p></div>
+<button type="button" class="btn pri wide">◎ Onde estou</button>
+<ol class="vstops"><li class="more">7 pontos antes, desde a saída</li><li><small>8</small>Rua Orlando Riani, 1150</li><li><small>9</small>Rua Orlando Riani, 610</li><li class="sel"><small>10 · a 20 m de você</small><b>Rua Orlando Riani, 336</b><span class="chk">✓</span></li><li><small>11</small>Rua Orlando Riani, 120</li><li><small>12</small>MG-353, 880</li><li class="more">mais 38 pontos até Passos</li></ol></div><div class="bar"><button type="button" class="btn ">Voltar</button><button type="button" class="btn pri">Continuar</button></div></div></figure><figure class="shot">
+<figcaption>4. Dar nome e confirmar</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="steph"><small>Guardar · passo 4 de 4</small><h4>É este?</h4><p>O "você" fica no seu ponto.</p></div><div class="card"><div class="lh">Como você chama este sentido?</div><div class="chips"><span class="chip on">para o Centro</span><span class="chip">para Passos</span><span class="chip">descendo</span><span class="chip">escrever…</span></div><small class="hint">Sugestões: bairros por onde ele passa depois do seu ponto. Na base o sentido se chama <small class="dado">Filgueiras → Passos</small></small></div><div class="card"><div class="id"><span class="num">151</span><div><b>para o Centro</b><small class="dado">Filgueiras → Passos</small></div></div><div class="ends"><span>Filgueiras</span><span class="midl">· Centro ·</span><span>Passos</span></div><div class="strip"><i class="d" style="left:0.0%"></i><i class="d" style="left:8.3%"></i><i class="d" style="left:16.7%"></i><i class="d" style="left:25.0%"></i><i class="d" style="left:33.3%"></i><i class="d" style="left:41.7%"></i><i class="d" style="left:50.0%"></i><i class="d" style="left:58.3%"></i><i class="me" style="left:66.7%"></i><i class="d" style="left:75.0%"></i><i class="d" style="left:83.3%"></i><i class="d" style="left:91.7%"></i><i class="d" style="left:100.0%"></i><b class="bus" style="left:25.0%">912</b><span class="lb up" style="left:25.0%">ônibus</span><span class="lb" style="left:66.7%">você</span></div><div class="fact"><span class="bdg live"><i></i>ônibus de verdade</span><div class="mid">a 5 pontos de você</div><div class="sub">visto há 40 s · previsão 14:08 <span class="may">pode errar</span></div></div><div class="foot">depois <b>16:20</b> · última <b>21:53</b> <span class="bdg tab">tabela</span></div></div></div><div class="bar"><button type="button" class="btn ">Voltar</button><button type="button" class="btn pri">Guardar este ônibus</button></div></div></figure></div></div></section>
+<section class="view concept" data-view="c4" id="c4">
+<aside><p class="kick">Conceito 4 · a pergunta que organiza: Onde eu estou?</p><h2>Onde estou</h2><p>O que se guarda não é um ônibus: é um lugar (o ponto de casa, o ponto da cidade) e as linhas que servem ali. A tela abre no lugar onde você está e junta 151 e 100 numa resposta só.</p>
+<h3 class="good">Faz bem</h3><ul><li>Sentido: a pergunta some, o ponto já tem lado</li><li>Só o que passa no meu ponto: o ponto é a unidade do app e da base (uma chamada traz as duas linhas)</li><li>Junta 151 e 100, e mostra primeiro o lugar de agora</li><li>Funciona sem localização: muda só a ordem</li></ul><h3 class="bad">Faz mal</h3><ul><li>Seguinte e última são do lugar, não de cada linha</li><li>Ao guardar, o celular acha dois pontos (a 20 m e a 62 m, um de cada lado): é você quem desempata</li><li>Um ponto pode ter 14 linhas: a lista pede filtro</li></ul>
+<h3>Risco principal</h3><p>Apoia-se em "um ponto, um sentido". Conferido na base em 28/11: vale quase sempre. Exceções: na 151, os 2 pontos finais; na 100, 6 pontos (os finais e 3 no meio). Para eles existe o passo 2b.</p>
+<h3>Elementos da página</h3><ul><li>cabeçalho de lugar: endereço e distância até ele</li><li>bloco de destino: "daqui para X", no seu nome</li><li>por linha do lugar: número + resposta em duas formas + pontas da base</li><li>linha "depois" e "último de hoje" do lugar</li><li>lugares secundários resumidos</li></ul><p class="small">Comuns aos quatro: carimbo "dado das HH:MM:SS"; botão Atualizar, embaixo; botão Guardar, embaixo; faixa de aviso (sem rede, erro); gaveta de detalhe de um guardado.</p></aside>
+<div class="stage"><p class="subnav"><a href="#c4-primeira">A primeira tela</a><a href="#c4-estados">Os estados</a><a href="#c4-guardar">Guardar, passo a passo</a></p><h3 id="c4-primeira">A primeira tela</h3><div class="row"><figure class="shot" data-first="real">
+<figcaption>Com ônibus de verdade (o 151)</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="here"><small>você está a 20 m de</small><b>Rua Orlando Riani, 336</b></div><div class="card place"><div class="dest">daqui para o Centro</div><div class="pl"><span class="num">151</span><div class="pv"><div class="mid">a 5 pontos</div><span class="bdg live"><i></i>ônibus de verdade</span><div class="sub">há 40 s · previsão 14:08 <span class="may">pode errar</span></div><small class="dado">Filgueiras → Passos</small></div></div><div class="pl"><span class="num">100</span><div class="pv"><div class="mid">14:40</div><span class="bdg tab">só tabela</span><small class="dado">Filgueiras → Santa Luzia</small></div></div><div class="foot">depois: <b>151 16:20</b> · <b>100 17:00</b><br>último de hoje: <b>151 21:53</b> <span class="bdg tab">tabela</span></div></div><div class="card other"><small>outro lugar seu · a 6 km</small><b>Av. Getúlio Vargas, 200</b><div class="dest sm">daqui para o Filgueiras</div><div class="ln"><span class="num">151</span><span class="g"><small>Passos → Filgueiras</small></span><span class="r"><b>a 12 pontos</b><span class="bdg live"><i></i>de verdade</span></span></div><div class="ln"><span class="num">100</span><span class="g"><small>Santa Luzia → Filgueiras</small></span><span class="r"><b>15:30</b><span class="bdg tab">tabela</span></span></div></div><div class="stamp">dado das 13:58:20</div></div><div class="bar"><button type="button" class="btn ">↻ Atualizar</button><button type="button" class="btn pri">+ Guardar lugar</button></div></div></figure><figure class="shot" data-first="tab">
+<figcaption>Só tabela</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="here"><small>você está a 20 m de</small><b>Rua Orlando Riani, 336</b></div><div class="card place"><div class="dest">daqui para o Centro</div><div class="pl"><span class="num">151</span><div class="pv"><div class="mid">14:10</div><span class="bdg tab">só tabela</span><small class="dado">Filgueiras → Passos</small></div></div><div class="pl"><span class="num">100</span><div class="pv"><div class="mid">14:40</div><span class="bdg tab">só tabela</span><small class="dado">Filgueiras → Santa Luzia</small></div></div><div class="foot">depois: <b>151 16:20</b> · <b>100 17:00</b><br>último de hoje: <b>151 21:53</b> <span class="bdg tab">tabela</span></div></div><div class="card other"><small>outro lugar seu · a 6 km</small><b>Av. Getúlio Vargas, 200</b><div class="dest sm">daqui para o Filgueiras</div><div class="ln"><span class="num">151</span><span class="g"><small>Passos → Filgueiras</small></span><span class="r"><b>15:05</b><span class="bdg tab">tabela</span></span></div><div class="ln"><span class="num">100</span><span class="g"><small>Santa Luzia → Filgueiras</small></span><span class="r"><b>15:30</b><span class="bdg tab">tabela</span></span></div></div><div class="stamp">dado das 13:58:20</div></div><div class="bar"><button type="button" class="btn ">↻ Atualizar</button><button type="button" class="btn pri">+ Guardar lugar</button></div></div></figure></div>
+<h3 id="c4-estados">Os estados</h3><div class="row"><figure class="shot">
+<figcaption>Vazio: nada guardado</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="empty"><div class="glyph">◎</div><h4>Nenhum lugar guardado</h4><p>Vá até o seu ponto e toque em guardar: eu acho o ponto e mostro o que passa nele.</p><button type="button" class="btn pri wide">◎ Guardar o lugar onde estou</button><button type="button" class="btn wide">Marcar no mapa</button></div></div></div></figure><figure class="shot">
+<figcaption>Sem rede</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>sem rede</span></div>
+<div class="scr"><div class="ban off" role="status"><b>Sem rede.</b> Mostrando o que eu sabia às 13:52.</div><div class="here"><small>você está a 20 m de</small><b>Rua Orlando Riani, 336</b></div><div class="card place"><div class="dest">daqui para o Centro</div><div class="pl"><span class="num">151</span><div class="pv"><div class="mid">estava a 5 pontos</div><span class="bdg live"><i></i>visto às 13:52</span><div class="sub">tabela neste ponto: 14:10</div><small class="dado">Filgueiras → Passos</small></div></div><div class="pl"><span class="num">100</span><div class="pv"><div class="mid">14:40</div><span class="bdg tab">só tabela</span><div class="sub">tabela guardada às 07:10</div><small class="dado">Filgueiras → Santa Luzia</small></div></div></div><p class="hint">A localização do celular funciona sem rede: os lugares continuam na ordem certa.</p><div class="stamp">dado das 13:52:10 · há 6 min</div></div><div class="bar"><button type="button" class="btn ">↻ Atualizar</button><button type="button" class="btn pri">+ Guardar lugar</button></div></div></figure><figure class="shot">
+<figcaption>Erro</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="here"><small>você está a 20 m de</small><b>Rua Orlando Riani, 336</b></div><div class="card place"><div class="dest">daqui para o Centro</div><div class="hero err"><h4>Não consegui buscar os ônibus deste ponto</h4><p>A base da cidade não respondeu.</p><button type="button" class="btn wide">Tentar de novo</button></div><div class="foot">tabela guardada: <b>151 14:10</b> · <b>100 14:40</b></div></div><div class="card other"><small>outro lugar seu · a 6 km</small><b>Av. Getúlio Vargas, 200</b><div class="dest sm">daqui para o Filgueiras</div><div class="ln"><span class="num">151</span><span class="g"><small>Passos → Filgueiras</small></span><span class="r"><b>a 12 pontos</b><span class="bdg live"><i></i>de verdade</span></span></div><div class="ln"><span class="num">100</span><span class="g"><small>Santa Luzia → Filgueiras</small></span><span class="r"><b>15:30</b><span class="bdg tab">tabela</span></span></div></div><p class="hint">O erro é de um lugar, não da tela toda.</p></div><div class="bar"><button type="button" class="btn ">↻ Atualizar</button><button type="button" class="btn pri">+ Guardar lugar</button></div></div></figure><figure class="shot">
+<figcaption>Carregando</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="here"><small>procurando onde você está…</small><b>Seus lugares, na ordem do último uso</b></div><div class="card place"><small>Rua Orlando Riani, 336</small><div class="dest">daqui para o Centro</div><div class="pl"><span class="num">151</span><div class="pv"><div class="sk" style="width:70%;height:26px"></div><div class="sk" style="width:50%;height:14px"></div><small class="dado">Filgueiras → Passos</small></div></div><div class="pl"><span class="num">100</span><div class="pv"><div class="sk" style="width:70%;height:26px"></div><div class="sk" style="width:50%;height:14px"></div><small class="dado">Filgueiras → Santa Luzia</small></div></div></div><div class="card other"><small>Av. Getúlio Vargas, 200</small><div class="dest sm">daqui para o Filgueiras</div><div class="sk" style="width:100%;height:30px"></div><div class="sk" style="width:100%;height:30px"></div></div><p class="hint">A resposta não espera a localização.</p></div><div class="bar"><button type="button" class="btn ">↻ Atualizar</button><button type="button" class="btn pri">+ Guardar lugar</button></div></div></figure><figure class="shot">
+<figcaption>Acabou por hoje</figcaption>
+<div class="phone"><div class="sb"><span>22:40</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="here"><small>você está a 20 m de</small><b>Rua Orlando Riani, 336</b></div><div class="card place"><div class="dest">daqui para o Centro</div><div class="pl"><span class="num">151</span><div class="pv"><div class="eod">acabou por hoje</div><div class="mid">amanhã 05:18</div><span class="bdg tab">tabela de amanhã</span><small class="dado">Filgueiras → Passos</small></div></div><div class="pl"><span class="num">100</span><div class="pv"><div class="eod">acabou por hoje</div><div class="mid">amanhã 05:31</div><span class="bdg tab">tabela de amanhã</span><small class="dado">Filgueiras → Santa Luzia</small></div></div><div class="foot">últimos de hoje: <b>100 às 21:21</b> · <b>151 às 21:53</b></div></div><div class="stamp">dado das 22:40:05</div></div><div class="bar"><button type="button" class="btn ">↻ Atualizar</button><button type="button" class="btn pri">+ Guardar lugar</button></div></div></figure></div>
+<h3 id="c4-guardar">Guardar, passo a passo</h3><div class="row"><figure class="shot">
+<figcaption>1. O ponto, estando nele</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="steph"><small>Guardar · passo 1 de 3</small><h4>Em qual ponto você está?</h4><p>Achei dois a menos de 100 m, um de cada lado da rua.</p></div>
+<div class="opt sel"><span class="chk">✓</span><span class="dist">20 m</span><h5>Rua Orlando Riani, 336</h5><div class="proof">daqui os ônibus <b>saem do Filgueiras</b>: 151 para Passos, 100 para Santa Luzia, e mais 12 linhas</div></div>
+<div class="opt"><span class="dist">62 m · do outro lado da rua</span><h5>Rua Orlando Riani, 351</h5><div class="proof">daqui os ônibus <b>chegam ao Filgueiras</b>: 151 e 100 indo para o ponto final</div></div>
+<button type="button" class="btn wide">Não é nenhum: marcar no mapa</button></div><div class="bar"><button type="button" class="btn ">Cancelar</button><button type="button" class="btn pri">Continuar</button></div></div></figure><figure class="shot">
+<figcaption>2. As linhas (o sentido já vem)</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="steph"><small>Guardar · passo 2 de 3</small><h4>Quais você pega aqui?</h4><p>Rua Orlando Riani, 336 · 14 linhas passam neste ponto</p></div>
+<div class="field text ph"><span>filtrar pelo número</span></div>
+<div class="card list">
+<div class="ck"><span class="box on">✓</span><span class="num">151</span><span class="g"><b>Filgueiras → Passos</b><small>no caminho: Centro · próximo 14:10</small></span></div>
+<div class="ck"><span class="box on">✓</span><span class="num">100</span><span class="g"><b>Filgueiras → Santa Luzia</b><small>no caminho: Centro · próximo 14:40</small></span></div>
+<div class="ck"><span class="box"></span><span class="num">103</span><span class="g"><b>Grama → Benfica</b><small>próximo 14:02</small></span></div>
+<div class="ck"><span class="box"></span><span class="num">105</span><span class="g"><b>Parque Guarani → Bairu</b><small>próximo 14:25</small></span></div>
+<div class="ck"><span class="box"></span><span class="num">109</span><span class="g"><b>Filgueiras → Bandeirantes</b><small>próximo 15:10</small></span></div>
+</div><button type="button" class="btn wide">Ver as outras 9 linhas deste ponto</button>
+<p class="hint">Ninguém perguntou "ida ou volta": deste lado da rua, cada linha só vai para um lado. A lista vem em ordem de número e o filtro encurta.</p></div><div class="bar"><button type="button" class="btn ">Voltar</button><button type="button" class="btn pri">Continuar</button></div></div></figure><figure class="shot">
+<figcaption>2b. Exceção: ponto de dois sentidos</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="steph"><small>Guardar · passo 2 de 3</small><h4>O 100 passa aqui nos dois sentidos</h4><p>Rua Diomar Monteiro, 458. Qual você pega neste ponto?</p></div>
+<div class="opt sel"><span class="chk">✓</span><h5>Filgueiras → Santa Luzia</h5><div class="proof">depois daqui passa por:<br><b>Grama → Centro → Santa Luzia</b></div><div class="proof">próximo: 14:40 <span class="bdg tab">tabela</span></div></div>
+<div class="opt"><h5>Santa Luzia → Filgueiras</h5><div class="proof">depois daqui passa por:<br><b>Rua Orlando Riani</b> (ponto final, 6 pontos)</div><div class="proof">próximo: 15:10 <span class="bdg tab">tabela</span></div></div>
+<p class="hint">Raro: na 100 são 6 pontos assim (os finais e 3 no meio); na 151, só os 2 pontos finais.</p></div><div class="bar"><button type="button" class="btn ">Voltar</button><button type="button" class="btn pri">Continuar</button></div></div></figure><figure class="shot">
+<figcaption>3. Dar nome e confirmar</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="steph"><small>Guardar · passo 3 de 3</small><h4>Lugar guardado assim?</h4></div><div class="card"><div class="lh">Como você chama este sentido?</div><div class="chips"><span class="chip on">para o Centro</span><span class="chip">descendo</span><span class="chip">escrever…</span></div><small class="hint">Sugestão: o bairro por onde as duas linhas passam. As pontas da base ficam embaixo de cada linha.</small></div><div class="here"><small>lugar</small><b>Rua Orlando Riani, 336</b></div><div class="card place"><div class="dest">daqui para o Centro</div><div class="pl"><span class="num">151</span><div class="pv"><div class="mid">a 5 pontos</div><span class="bdg live"><i></i>ônibus de verdade</span><div class="sub">há 40 s · previsão 14:08 <span class="may">pode errar</span></div><small class="dado">Filgueiras → Passos</small></div></div><div class="pl"><span class="num">100</span><div class="pv"><div class="mid">14:40</div><span class="bdg tab">só tabela</span><small class="dado">Filgueiras → Santa Luzia</small></div></div></div></div><div class="bar"><button type="button" class="btn ">Voltar</button><button type="button" class="btn pri">Guardar este lugar</button></div></div></figure><figure class="shot">
+<figcaption>Longe do ponto: pelo mapa</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="steph"><small>Guardar · passo 1 de 3</small><h4>Toque onde o ponto fica</h4><p>Você está em casa. Os pontos aparecem dos dois lados da rua.</p></div><svg class="map" viewBox="0 0 330 250" role="img" aria-label="Mapa com o traçado da linha e os pontos">
+<rect width="330" height="250" fill="var(--map)"/>
+<g stroke="var(--street)" stroke-width="12" fill="none" stroke-linecap="round"><path d="M-10 60H340"/><path d="M-10 178H340"/><path d="M84 -10V260"/><path d="M246 -10V260"/><path d="M-10 250L340 96"/></g>
+
+<circle cx="18" cy="28" r="6" fill="#fff" stroke="var(--accent)" stroke-width="3"/><circle cx="48" cy="74" r="6" fill="#fff" stroke="var(--accent)" stroke-width="3"/><circle cx="72" cy="112" r="6" fill="#fff" stroke="var(--accent)" stroke-width="3"/><circle cx="120" cy="140" r="6" fill="#fff" stroke="var(--accent)" stroke-width="3"/><circle cx="172" cy="150" r="11" fill="var(--accent)" stroke="var(--accent)" stroke-width="3"/><circle cx="228" cy="164" r="6" fill="#fff" stroke="var(--accent)" stroke-width="3"/><circle cx="270" cy="190" r="6" fill="#fff" stroke="var(--accent)" stroke-width="3"/><circle cx="312" cy="222" r="6" fill="#fff" stroke="var(--accent)" stroke-width="3"/>
+<circle cx="176" cy="172" r="6" fill="#fff" stroke="var(--ink2)" stroke-width="3"/><circle cx="120" cy="118" r="6" fill="#fff" stroke="var(--ink2)" stroke-width="3"/><circle cx="232" cy="186" r="6" fill="#fff" stroke="var(--ink2)" stroke-width="3"/>
+<circle cx="180" cy="146" r="22" fill="none" stroke="var(--ink)" stroke-width="2" stroke-dasharray="4 4"/><text x="206" y="132" font-size="12" font-weight="700" fill="var(--ink)">seu toque</text>
+<circle cx="40" cy="220" r="7" fill="var(--ink)" stroke="#fff" stroke-width="3"/><text x="52" y="224" font-size="12" font-weight="700" fill="var(--ink)">você</text>
+</svg>
+<div class="opt sel"><span class="chk">✓</span><span class="dist">mais perto do toque</span><h5>Av. Getúlio Vargas, 200</h5><div class="proof">daqui passam: <b>151</b> para o Filgueiras, <b>100</b> para o Filgueiras, e mais 9 linhas</div></div>
+<div class="opt"><span class="dist">do outro lado da rua</span><h5>Av. Getúlio Vargas, 215</h5><div class="proof">daqui passam: <b>151</b> para Passos, <b>100</b> para Santa Luzia, e mais 11 linhas</div></div></div><div class="bar"><button type="button" class="btn ">Cancelar</button><button type="button" class="btn pri">Continuar</button></div></div></figure></div></div></section>
+<section class="view" data-view="comparar" id="comparar"><div class="wrap">
+<h2>Comparar: as quatro primeiras telas</h2>
+<div class="toggle" role="group" aria-label="Estado"><button type="button" data-mode="real" aria-pressed="true">Com ônibus de verdade</button><button type="button" data-mode="tab" aria-pressed="false">Só tabela</button></div>
+<div class="row cmp" id="cmp" data-mode="real"></div>
+<noscript><p>O modo comparar precisa de JavaScript. As quatro primeiras telas estão acima, uma em cada conceito.</p></noscript>
+</div></section>
+<section class="view" data-view="pecas" id="pecas"><div class="wrap">
+<h2>Peças</h2><p class="lead">Jeitos de resolver os dois problemas duros. Cada peça encaixa em qualquer conceito.</p>
+<h3>O sentido: ida e volta têm o mesmo nome na base</h3><div class="row"><article class="piece"><header><span class="code">S1</span><b>As duas pontas, como a base entrega</b></header><div class="frag"><div class="opt"><div class="id"><span class="num">151</span><div><b>Filgueiras → Passos</b><small>sai de R. Manoel Teixeira Salgado · termina em R. Belmiro Braga</small></div></div></div><div class="opt"><div class="id"><span class="num">151</span><div><b>Passos → Filgueiras</b><small>sai de R. Belmiro Braga · termina em R. Manoel Teixeira Salgado</small></div></div></div></div><p>Sai pronto do dado. Mas você não vai a Passos: vai ao Centro, que fica no meio.</p></article><article class="piece"><header><span class="code">S2</span><b>O ponto decide</b></header><div class="frag"><div class="here"><small>neste ponto</small><b>Rua Orlando Riani, 336</b></div><div class="opt sel"><span class="chk">✓</span><div class="id"><span class="num">151</span><div><b>daqui segue para Passos</b><small>passando pelo Centro · faltam 40 pontos até o fim</small></div></div></div></div><p>A pergunta some. Exige começar pelo ponto e tratar os poucos pontos de dois sentidos.</p></article><article class="piece"><header><span class="code">S3</span><b>Um bairro do caminho, escolhido por você</b></header><div class="frag"><div class="lh">Depois do seu ponto, o 151 passa por</div><div class="chips"><span class="chip">Grama</span><span class="chip on">Centro</span><span class="chip">Passos</span></div><div class="id"><span class="num">151</span><div><b>para o Centro</b><small class="dado">Filgueiras → Passos</small></div></div></div><p>É assim que "para o Centro" entra: o app lista os bairros, você toca no seu. Em 12% dos pontos a base não diz o bairro.</p></article><article class="piece"><header><span class="code">S4</span><b>Desce ou sobe</b></header><div class="frag"><div class="two"><div class="opt"><span class="num">151</span><h5>descendo</h5><small class="dado">Filgueiras → Passos</small></div><div class="opt"><span class="num">151</span><h5>subindo</h5><small class="dado">Passos → Filgueiras</small></div></div></div><p>A sua palavra. O rótulo mais curto. A base não sabe o que é descer: alguém tem de dizer, linha a linha.</p></article><article class="piece"><header><span class="code">S5</span><b>A prova viva</b></header><div class="frag"><div class="opt"><h5>Filgueiras → Passos</h5><div class="proof"><span class="bdg live"><i></i>agora</span> carro 912 neste sentido, na Rua Orlando Riani, <b>afastando-se de você</b></div></div></div><p>Não serve sozinha (quase nunca há ônibus), mas tira a dúvida quando há.</p></article><article class="piece"><header><span class="code">S6</span><b>O nome que você escreve</b></header><div class="frag"><div class="field text"><span>descendo pra cidade</span><i></i></div><div class="id"><span class="num">151</span><div><b>descendo pra cidade</b><small class="dado">Filgueiras → Passos</small><small>Rua Orlando Riani, 336</small></div></div></div><p>Qualquer palavra sua, com as pontas da base embaixo para conferir.</p></article></div>
+<h3>A confiança: ônibus de verdade ou tabela, e a idade do GPS</h3><div class="row"><article class="piece"><header><span class="code">C1</span><b>Duas formas, não duas cores</b></header><div class="frag"><div class="pl"><span class="num">151</span><div class="pv"><div class="mid">a 5 pontos</div><span class="bdg live"><i></i>ônibus de verdade</span><div class="sub">visto há 40 s</div></div></div><div class="pl"><span class="num">100</span><div class="pv"><div class="mid">14:40</div><span class="bdg tab">só tabela</span><div class="sub">nenhum ônibus visto nesta viagem</div></div></div></div><p>Ônibus de verdade é dito em distância; tabela, em hora. Funciona no sol e para daltônico.</p></article><article class="piece"><header><span class="code">C2</span><b>A idade do GPS em três degraus</b></header><div class="frag"><div class="deg"><div><small>há 40 s</small><b>a 5 pontos</b><span class="bdg live"><i></i>agora</span></div><div><small>há 3 min</small><b>estava a 5 pontos às 13:55</b><span class="bdg old">visto há 3 min</span></div><div><small>há 8 min</small><b>ônibus 912 sumiu às 13:50, a 7 pontos</b><span class="bdg tab">tabela: 14:10</span></div></div></div><p>A base dá a idade em segundos e o GPS se renova a cada 20 a 40 s. O verbo passa para o passado quando o dado envelhece.</p></article><article class="piece"><header><span class="code">C3</span><b>A previsão como faixa</b></header><div class="frag"><div class="hero live"><span class="bdg live"><i></i>ônibus de verdade</span><div class="mid">entre 14:03 e 14:13</div><div class="range"><i></i></div><div class="sub">Esteja no ponto às <b>14:03</b>.</div></div></div><p>Diz a hora mais cedo, que é onde dá para agir. A largura da faixa ainda seria chute.</p></article><article class="piece"><header><span class="code">C4</span><b>Sem previsão: o fato e a tabela</b></header><div class="frag"><div class="hero live"><span class="bdg live"><i></i>ônibus de verdade</span><div class="big">a 5 pontos</div><div class="sub">visto há 40 s</div><div class="pred">a tabela marca <b>14:10</b> neste ponto</div></div></div><p>O app nunca mostra minuto de chegada. Você converte pontos em tempo de cabeça.</p></article><article class="piece"><header><span class="code">C5</span><b>"Só tabela" tem dois sentidos</b></header><div class="frag"><div class="pl"><span class="num">151</span><div class="pv"><div class="mid">14:10</div><span class="bdg tab">só tabela</span><div class="sub">a viagem ainda não saiu do ponto inicial (sai 13:50)</div></div></div><div class="pl alarm"><span class="num">151</span><div class="pv"><div class="mid">14:10</div><span class="bdg tab">só tabela</span><div class="sub"><b>Já devia estar na rua desde 13:50 e nenhum ônibus foi visto.</b></div></div></div></div><p>Separa o horário futuro do horário fantasma, a forma mais cara da dor 3.</p></article><article class="piece"><header><span class="code">C6</span><b>Parado (história de depois)</b></header><div class="frag"><div class="hero stop"><span class="bdg live"><i></i>ônibus de verdade</span><div class="mid">parado há 6 min</div><div class="sub">carro 062 · a 4 pontos de você · mesma posição desde 19:20</div></div></div><p>Diz que parou, em vez de escorregar a previsão calada.</p></article></div>
+</div></section>
+<section class="view" data-view="escolha" id="escolha"><div class="wrap">
+<h2>A sua escolha</h2><p class="lead">Quatro decisões que são suas. As opções estão lado a lado. A marca <span class="rtag inl">recomendação</span> é a opinião de quem desenhou, não uma decisão.</p>
+<div class="choice"><h3><b>1. Qual conceito organiza a primeira tela?</b></h3><div class="opts">
+<div class="oc"><h4>1 · Uma resposta só</h4><p>Um ônibus em destaque, os outros em uma linha. <a href="#c1">ver</a></p></div>
+<div class="oc"><h4>2 · O dia inteiro</h4><p>A régua do dia de cada ônibus. <a href="#c2">ver</a></p></div>
+<div class="oc"><h4>3 · A linha viva</h4><p>A fila de pontos com o ônibus andando. <a href="#c3">ver</a></p></div>
+<div class="oc rec"><span class="rtag">recomendação</span><h4>4 · Onde estou</h4><p>O lugar com as linhas que passam nele. Começar pelo ponto resolve de uma vez o sentido sem nome e o ponto sem nome, e é como a base responde (uma chamada por ponto). Com três peças dos outros: a resposta em duas formas (conceito 1) e, na gaveta de detalhe, a régua (2) e a fila (3). <a href="#c4">ver</a></p></div>
+</div><div class="row"><figure class="shot">
+<figcaption>A recomendação desenhada: toque no 151</figcaption>
+<div class="phone"><div class="sb"><span>13:58</span><span>4G ▮▮▮▯</span></div>
+<div class="scr"><div class="here"><small>você está a 20 m de</small><b>Rua Orlando Riani, 336</b></div><div class="card place"><div class="dest">daqui para o Centro</div><div class="pl"><span class="num">151</span><div class="pv"><div class="mid">a 5 pontos</div><span class="bdg live"><i></i>ônibus de verdade</span><div class="sub">há 40 s · previsão 14:08 <span class="may">pode errar</span></div><small class="dado">Filgueiras → Passos</small></div></div><div class="pl"><span class="num">100</span><div class="pv"><div class="mid">14:40</div><span class="bdg tab">só tabela</span><small class="dado">Filgueiras → Santa Luzia</small></div></div></div></div><div class="dim"></div><div class="sheet"><div class="grab"></div><div class="id"><span class="num">151</span><div><b>para o Centro</b><small class="dado">Filgueiras → Passos</small><small>Rua Orlando Riani, 336</small></div></div><div class="ends"><span>Filgueiras</span><span class="midl">· Centro ·</span><span>Passos</span></div><div class="strip"><i class="d" style="left:0.0%"></i><i class="d" style="left:8.3%"></i><i class="d" style="left:16.7%"></i><i class="d" style="left:25.0%"></i><i class="d" style="left:33.3%"></i><i class="d" style="left:41.7%"></i><i class="d" style="left:50.0%"></i><i class="d" style="left:58.3%"></i><i class="me" style="left:66.7%"></i><i class="d" style="left:75.0%"></i><i class="d" style="left:83.3%"></i><i class="d" style="left:91.7%"></i><i class="d" style="left:100.0%"></i><b class="bus" style="left:25.0%">912</b><span class="lb up" style="left:25.0%">ônibus</span><span class="lb" style="left:66.7%">você</span></div><div class="fact"><span class="bdg live"><i></i>ônibus de verdade</span> a 5 pontos · visto há 40 s</div><div class="lh">O dia de hoje neste ponto</div><div class="ruler"><i class="mk p" style="left:1.7%"></i><i class="mk p" style="left:13.9%"></i><i class="mk p" style="left:26.9%"></i><i class="mk p" style="left:38.9%"></i><i class="mk l" style="left:50.9%"></i><i class="mk t" style="left:63.0%"></i><i class="mk t" style="left:93.8%"></i><i class="now" style="left:49.8%"><em>agora</em></i></div><div class="r3"><div><small>próxima</small><b>14:10</b></div><div><small>seguinte</small><b>16:20</b></div><div><small>última</small><b>21:53</b></div></div><div class="two"><button type="button" class="btn ">Trocar o ponto</button><button type="button" class="btn ">Remover</button></div></div></div></figure></div></div>
+<div class="choice"><h3><b>2. Como o app chama o sentido?</b></h3><p class="lead">A base só sabe as pontas: a 151 vai de Filgueiras a Passos, a 100 de Filgueiras a Santa Luzia. O Centro, que é aonde você vai, fica no meio do trajeto.</p><div class="opts">
+<div class="oc"><h4>Pelas pontas, como a base entrega</h4><div class="frag"><div class="id"><span class="num">151</span><div><b>Filgueiras → Passos</b><small>no ponto Rua Orlando Riani, 336</small></div></div><div class="id"><span class="num">100</span><div><b>Filgueiras → Santa Luzia</b><small>no ponto Rua Orlando Riani, 336</small></div></div></div><p>Sai pronto, sem perguntar nada. Mas as duas linhas que para você são a mesma coisa ficam com nomes diferentes, e nenhum diz "Centro".</p></div>
+<div class="oc rec"><span class="rtag">recomendação</span><h4>Por um bairro do caminho, que você escolhe</h4><div class="frag"><div class="id"><span class="num">151</span><div><b>para o Centro</b><small class="dado">Filgueiras → Passos</small><small>no ponto Rua Orlando Riani, 336</small></div></div><div class="id"><span class="num">100</span><div><b>para o Centro</b><small class="dado">Filgueiras → Santa Luzia</small><small>no ponto Rua Orlando Riani, 336</small></div></div></div><p>Ao guardar, o app lista os bairros por onde o ônibus passa depois do seu ponto e você toca em "Centro". As pontas ficam pequenas, embaixo. É o que está desenhado nas telas.</p></div>
+<div class="oc"><h4>Por um apelido que você escreve</h4><div class="frag"><div class="id"><span class="num">151</span><div><b>descendo</b><small class="dado">Filgueiras → Passos</small><small>no ponto Rua Orlando Riani, 336</small></div></div><div class="id"><span class="num">100</span><div><b>descendo</b><small class="dado">Filgueiras → Santa Luzia</small><small>no ponto Rua Orlando Riani, 336</small></div></div></div><p>Qualquer palavra sua. Nada confere se ela bate com o trajeto; as pontas embaixo ajudam.</p></div>
+</div></div>
+<div class="choice"><h3><b>3. O app pode pedir a localização do celular?</b></h3><div class="opts">
+<div class="oc rec"><span class="rtag">recomendação</span><h4>Pode pedir</h4><div class="frag"><div class="here"><small>você está a 20 m de</small><b>Rua Orlando Riani, 336</b></div><button type="button" class="btn pri wide">◎ Guardar o lugar onde estou</button></div><p>Guarda o ponto estando nele e põe na frente o lugar de agora. Se você negar, tudo continua funcionando por mapa e lista.</p></div>
+<div class="oc"><h4>Não pede nada</h4><div class="frag"><div class="here"><small>seus lugares, na ordem do último uso</small><b>Rua Orlando Riani, 336</b></div><button type="button" class="btn wide">Marcar no mapa</button></div><p>Nenhuma permissão. O ponto se marca sempre no mapa, acertando o lado da rua.</p></div>
+</div></div>
+<div class="choice"><h3><b>4. A previsão em minutos aparece?</b></h3><div class="opts">
+<div class="oc rec"><span class="rtag">recomendação</span><h4>Com ressalva, pequena</h4><div class="frag"><div class="hero live"><span class="bdg live"><i></i>ônibus de verdade</span><div class="big">a 5 pontos</div><div class="sub">visto há 40 s · carro 912</div><div class="pred">previsão 14:08 <span>pode errar</span></div></div></div><p>É o que está desenhado nas telas: o fato em cima, a previsão embaixo. Passa para faixa quando houver mais medida.</p></div>
+<div class="oc"><h4>Como faixa</h4><div class="frag"><div class="hero live"><span class="bdg live"><i></i>ônibus de verdade</span><div class="mid">entre 14:03 e 14:13</div><div class="sub">Esteja no ponto às <b>14:03</b>.</div></div></div><p>Honesta sobre o erro. Hoje a largura seria chute: só 4 ônibus medidos.</p></div>
+<div class="oc"><h4>Não aparece</h4><div class="frag"><div class="hero live"><span class="bdg live"><i></i>ônibus de verdade</span><div class="big">a 5 pontos</div><div class="sub">visto há 40 s</div><div class="pred">a tabela marca <b>14:10</b></div></div></div><p>Só a distância e a tabela. A conta de tempo fica com você.</p></div>
+</div></div></div></section>
+</main>
+<script>
+(function () {
+  var views = [].slice.call(document.querySelectorAll('[data-view]'));
+  var tabs = [].slice.call(document.querySelectorAll('[data-go]'));
+  var nomes = { c1: '1 · Uma resposta só', c2: '2 · O dia inteiro', c3: '3 · A linha viva', c4: '4 · Onde estou' };
+  var cmp = document.getElementById('cmp');
+
+  // O modo comparar reaproveita as primeiras telas de cada conceito.
+  Object.keys(nomes).forEach(function (c) {
+    ['real', 'tab'].forEach(function (k) {
+      var src = document.querySelector('[data-view="' + c + '"] [data-first="' + k + '"]');
+      if (!src) return;
+      var n = src.cloneNode(true);
+      n.removeAttribute('data-first');
+      n.setAttribute('data-cmp', k);
+      n.querySelector('figcaption').textContent = nomes[c];
+      cmp.appendChild(n);
+    });
+  });
+
+  [].forEach.call(document.querySelectorAll('.toggle button'), function (b) {
+    b.addEventListener('click', function () {
+      cmp.setAttribute('data-mode', b.getAttribute('data-mode'));
+      [].forEach.call(document.querySelectorAll('.toggle button'), function (o) {
+        o.setAttribute('aria-pressed', o === b ? 'true' : 'false');
+      });
+    });
+  });
+
+  function show(first) {
+    var alvo = location.hash.slice(1);
+    var id = alvo.split('-')[0];
+    if (!document.querySelector('[data-view="' + id + '"]')) id = 'c1';
+    views.forEach(function (v) { v.hidden = v.getAttribute('data-view') !== id; });
+    tabs.forEach(function (t) {
+      if (t.getAttribute('data-go') === id) t.setAttribute('aria-current', 'page');
+      else t.removeAttribute('aria-current');
+    });
+    var h = document.querySelector('.top').offsetHeight;
+    var el = alvo !== id ? document.getElementById(alvo) : null;
+    if (el) el.scrollIntoView();
+    else if (first !== true && window.scrollY > h) window.scrollTo(0, h);
+  }
+  window.addEventListener('hashchange', function () { show(false); });
+  show(true);
+})();
+
+</script>
+</body>
+</html>

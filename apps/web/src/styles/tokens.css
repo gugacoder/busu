@@ -1,0 +1,115 @@
+/*
+  Tokens do visual Sóbrio (docs/04-preview/visual.html), com os MESMOS nomes.
+  Os valores de cor estão em três blocos que precisam andar juntos:
+    1. :root, [data-theme="light"]   claro (o padrão)
+    2. @media dark + :root:not([data-theme="light"])   automático seguindo o celular
+    3. [data-theme="dark"]            escuro escolhido à mão
+  O teste test/contrast.test.ts mede o contraste e confere que 2 e 3 são idênticos.
+  Cor nunca é escrita à mão fora deste arquivo.
+*/
+
+/* o que não muda com o tema */
+:root {
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --pri: 24px;
+  --pri-w: 800;
+  --title: 21px;
+  --title-w: 700;
+  --body: 13px;
+  --r: 14px;
+  --rs: 8px;
+  --bw: 3px;
+
+  /* a casca define a largura máxima do conteúdo; as páginas não */
+  --page-max: 40rem;
+  --tap: 44px;
+}
+
+/*
+  Régua de tier (ver src/tier/tier.ts): celular < 768, tablet < 1280, desktop < 2560, TV >= 2560.
+  A TV precisa de breakpoint próprio: 160rem = 2560px. O desenho de tablet, desktop e TV é um
+  passo futuro; aqui só se garante que nada estica de borda a borda.
+*/
+@media (min-width: 160rem) {
+  :root {
+    --page-max: 48rem;
+  }
+}
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f3f4f7;
+  --surface: #ffffff;
+  --text: #0b1220;
+  --text2: #424c63;
+  --action: #0b4fd8;
+  --on-action: #ffffff;
+  --live: #0a6b3b;
+  --on-live: #ffffff;
+  --live-bg: #e2f4ea;
+  --tab: #0b1220;
+  --warn: #6b4700;
+  --warn-bg: #ffefb8;
+  --err: #a11b15;
+  --err-bg: #fde6e3;
+  --line: #cbd1dc;
+  --chip-bg: #0b1220;
+  --chip-fg: #f3f4f7;
+  --live-text: #0b1220;
+  --live-text2: #424c63;
+  /* véu atrás de uma gaveta aberta */
+  --scrim: rgb(0 0 0 / 0.55);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0e1218;
+    --surface: #1a202b;
+    --text: #f4f6fa;
+    --text2: #b6c0d2;
+    --action: #8ab4ff;
+    --on-action: #06122b;
+    --live: #4fd08a;
+    --on-live: #04210f;
+    --live-bg: #10301f;
+    --tab: #f4f6fa;
+    --warn: #ffcf5c;
+    --warn-bg: #3a2c05;
+    --err: #ff8f85;
+    --err-bg: #3b1210;
+    --line: #334055;
+    --chip-bg: #f4f6fa;
+    --chip-fg: #0e1218;
+    --live-text: #f4f6fa;
+    --live-text2: #b6c0d2;
+    /* véu atrás de uma gaveta aberta */
+    --scrim: rgb(0 0 0 / 0.55);
+  }
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0e1218;
+  --surface: #1a202b;
+  --text: #f4f6fa;
+  --text2: #b6c0d2;
+  --action: #8ab4ff;
+  --on-action: #06122b;
+  --live: #4fd08a;
+  --on-live: #04210f;
+  --live-bg: #10301f;
+  --tab: #f4f6fa;
+  --warn: #ffcf5c;
+  --warn-bg: #3a2c05;
+  --err: #ff8f85;
+  --err-bg: #3b1210;
+  --line: #334055;
+  --chip-bg: #f4f6fa;
+  --chip-fg: #0e1218;
+  --live-text: #f4f6fa;
+  --live-text2: #b6c0d2;
+  /* véu atrás de uma gaveta aberta */
+  --scrim: rgb(0 0 0 / 0.55);
+}

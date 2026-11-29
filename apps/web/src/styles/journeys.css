@@ -1,0 +1,419 @@
+/* Meus trajetos (rota "/"). Desenho em docs/06-desenho-meus-trajetos.md. */
+
+/* a barra de atualizar gruda embaixo mesmo com pouco conteúdo */
+.app-page {
+  min-height: 100%;
+}
+
+.trj,
+.trl,
+.tro {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.trh h2 {
+  font-size: var(--title);
+  line-height: 1.15;
+  font-weight: var(--title-w);
+}
+.trh small {
+  display: block;
+  font-size: 13px;
+  color: var(--text2);
+}
+
+/* valor comprido ("amanhã 05:18", "estava a 5 pontos às 13:52"): menor, e pode quebrar */
+.pri.long {
+  font-size: 18px;
+  white-space: normal;
+}
+
+.tfoot {
+  font-size: 13px;
+}
+.mt-note {
+  font-size: 13px;
+  color: var(--text2);
+}
+
+/* convite da localização: só depois de um toque */
+.mt-loc {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text2);
+}
+.mt-loc span {
+  flex: 1;
+  min-width: 12em;
+}
+.mt-loc .btn {
+  min-height: var(--tap);
+  font-size: 14px;
+}
+
+/* outro trajeto, compacto: é um botão */
+.trc {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 12px;
+  background: var(--surface);
+  border: 2px solid var(--text);
+  border-radius: var(--r);
+  text-align: left;
+  cursor: pointer;
+}
+.trc .g {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.trc .g b {
+  font-size: 15px;
+}
+.trc .g small {
+  margin-left: 6px;
+  font-size: 12px;
+  color: var(--text2);
+}
+.trc .r {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.trc .r b {
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.trc .r small {
+  font-size: 12px;
+  color: var(--text2);
+}
+
+/* atualizar, logo acima da barra de baixo, no polegar */
+.mt-act {
+  position: sticky;
+  bottom: 0;
+  margin: auto -14px -20px;
+  padding: 8px 14px;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+.mt-act.embedded {
+  position: static;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+a.btn {
+  text-decoration: none;
+}
+
+/* vitrine: a tela inteira em cada estado, em quadros de largura de celular */
+.vit-gal {
+  display: flex;
+  gap: 16px;
+  overflow-x: auto;
+  align-items: flex-start;
+  padding-bottom: 8px;
+}
+.gal {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  overflow: auto;
+  background: #7d8594;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 14px;
+  align-content: flex-start;
+  align-items: flex-start;
+}
+.gal-f {
+  width: 360px;
+  flex: none;
+  background: var(--bg);
+  color: var(--text);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-radius: 8px;
+}
+.gal-f > h3 {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text2);
+  border-bottom: 1px dashed var(--line);
+  padding-bottom: 6px;
+}
+
+/* ---------- passo 2.3: uma linha por linha de ônibus, e a gaveta ---------- */
+
+/* a linha de ônibus é um botão (abre a gaveta) */
+.busb {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--r);
+}
+/* a passagem seguinte da mesma linha, pequena */
+.after {
+  font-size: 12px;
+  font-weight: 700;
+}
+.mt-end {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* a gaveta de baixo (só celular; nos tamanhos maiores vira painel lateral, passo futuro) */
+.drw-back {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: var(--scrim);
+}
+.drw {
+  position: fixed;
+  z-index: 21;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  max-width: var(--page-max);
+  margin: 0 auto;
+  max-height: 88vh;
+  max-height: 88dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--surface);
+  color: var(--text);
+  border-radius: var(--r) var(--r) 0 0;
+  border-top: 2px solid var(--text);
+  padding: 8px 14px calc(14px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.drw.embedded {
+  position: static;
+  max-height: none;
+  border: 2px solid var(--text);
+  border-radius: var(--r);
+}
+.drw-grab {
+  width: 44px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--text2);
+  align-self: center;
+}
+.drw-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.drw-head h2 {
+  font-size: 18px;
+  line-height: 1.2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.drw-head small {
+  display: block;
+  font-size: 13px;
+  color: var(--text2);
+  margin-top: 2px;
+}
+.drw-head .btn {
+  min-height: var(--tap);
+  flex: none;
+}
+.drw h3 {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text2);
+}
+.drw-p {
+  font-size: 14px;
+}
+.drw-now {
+  border-radius: var(--r);
+  padding: 8px 10px;
+  font-size: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.drw-now.live {
+  border: var(--bw) solid var(--live);
+  background: var(--live-bg);
+  color: var(--live-text);
+}
+.drw-now.old {
+  border: var(--bw) solid var(--warn);
+  background: var(--warn-bg);
+}
+.drw-now.tab {
+  display: block;
+  border: var(--bw) dashed var(--tab);
+}
+.drw-now .bdg {
+  vertical-align: middle;
+}
+
+/* a fila: o ônibus numa ponta, você na outra, e os pontos no meio (sem nomes: o contrato não os traz) */
+.fila {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 800;
+}
+.fila-bus {
+  background: var(--live);
+  color: var(--on-live);
+  border-radius: var(--rs);
+  padding: 3px 8px;
+}
+.fila-bus.old {
+  background: transparent;
+  color: var(--text);
+  border: 2px dashed var(--warn);
+}
+.fila-l {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  min-height: 16px;
+  background: linear-gradient(currentColor, currentColor) center / 100% 3px no-repeat;
+}
+.fila-p {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 3px solid currentColor;
+}
+.fila-l em {
+  font-style: normal;
+  background: var(--surface);
+  color: var(--text);
+  border: 2px solid currentColor;
+  border-radius: 999px;
+  padding: 0 8px;
+}
+.fila-me {
+  border: 3px solid var(--action);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+/* as passagens do dia: cheio = de verdade, tracejado = só tabela */
+.tg {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(62px, 1fr));
+  gap: 6px;
+}
+.tg li {
+  min-height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--rs);
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.tg .t {
+  border: 2px dashed var(--tab);
+  background: var(--surface);
+}
+.tg .l {
+  border: 2px solid var(--live);
+  background: var(--live);
+  color: var(--on-live);
+}
+.tg .o {
+  border: 2px solid var(--warn);
+  background: var(--warn-bg);
+}
+.drw-leg {
+  font-size: 12px;
+  color: var(--text2);
+}
+.tg-k {
+  display: inline-block;
+  width: 18px;
+  height: 12px;
+  border-radius: 3px;
+  vertical-align: -1px;
+  margin: 0 3px 0 6px;
+}
+.tg-k.l {
+  background: var(--live);
+  border: 2px solid var(--live);
+}
+.tg-k.t {
+  border: 2px dashed var(--tab);
+}
+.drw-var {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+.btn[aria-pressed="true"] {
+  background: var(--text);
+  color: var(--bg);
+}
+.btn[aria-pressed="true"] small {
+  color: var(--bg);
+}
+
+/* "procurar pontos mais longe": o raio da origem, no Explorar e em Meus trajetos */
+.raio {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--text2);
+}
+.raio-t {
+  font-size: 13px;
+  color: var(--text2);
+}
+.raio-t b {
+  color: var(--text);
+}

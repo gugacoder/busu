@@ -1,0 +1,26 @@
+{
+  "query": "Rua do Exemplo",
+  "results": [
+    {
+      "kind": "street",
+      "title": "Rua do Exemplo",
+      "subtitle": "rua · Outro Bairro",
+      "lat": -21.813994,
+      "lng": -43.348804
+    },
+    {
+      "kind": "street",
+      "title": "Rua do Exemplo",
+      "subtitle": "rua · Bairro Exemplo",
+      "lat": -21.639758,
+      "lng": -43.26857
+    },
+    {
+      "kind": "street",
+      "title": "Estrada União e Indústria - LMG-874",
+      "subtitle": "estrada · Graminha",
+      "lat": -21.791515,
+      "lng": -43.305465
+    }
+  ]
+}

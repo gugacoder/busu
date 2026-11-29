@@ -1,0 +1,45 @@
+# Behind the shared Traefik (external network "codr-net"). No port is published on the host.
+# BUSU_HOST defaults to the final domain; to go up first on nip.io, set e.g. BUSU_HOST=busu.203.0.113.10.nip.io
+#
+# Stack layout on the host (copy this file to the stack root as docker-compose.yml):
+#   <stack>/docker-compose.yml
+#   <stack>/src/     the repository
+#   <stack>/data/    the cache (chown 1000:1000)
+#
+# The image is built beforehand with the host's capped builder:
+#   docker build -t busu:latest ./src
+# To let compose build it instead, uncomment the "build" block.
+services:
+  busu:
+    # build:
+    #   context: ./src
+    #   dockerfile: Dockerfile
+    image: busu:latest
+    container_name: busu
+    restart: unless-stopped
+    environment:
+      TRUST_PROXY: "1"        # Traefik sets X-Forwarded-For; the app uses it for the per-IP limit
+      RATE_LIMIT: "120"       # requests/minute per IP on /api/* (0 = off)
+      NODE_OPTIONS: "--max-old-space-size=192"
+    volumes:
+      - ./data:/data/cache    # on the host: chown 1000:1000 ./data (the container runs as user "node")
+    mem_limit: 384m
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+    networks:
+      - codr-net
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=codr-net
+      - traefik.http.routers.busu.entrypoints=websecure
+      - traefik.http.routers.busu.rule=Host(`${BUSU_HOST:-busu.codr.studio}`)
+      - traefik.http.routers.busu.tls.certresolver=letsencrypt
+      - traefik.http.routers.busu.service=busu
+      - traefik.http.services.busu.loadbalancer.server.port=8787
+
+networks:
+  codr-net:
+    external: true

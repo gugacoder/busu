@@ -1,0 +1,13 @@
+node_modules/
+dist/
+*.log
+
+# cache em disco do servidor (dados da Mobilibus; regeneráveis)
+apps/server/.cache/
+apps/server/.cache-test/
+
+# diários de trabalho dos agentes e evidências (capturas de tela, logs de medição):
+# ficam só na máquina de quem desenvolve, não vão a público
+docs/acordar.md
+docs/acordar-brainstorm.md
+docs/evidencias/

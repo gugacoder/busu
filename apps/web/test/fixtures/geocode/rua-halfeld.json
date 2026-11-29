@@ -1,0 +1,61 @@
+{
+  "query": "Rua Halfeld",
+  "results": [
+    {
+      "kind": "street",
+      "title": "Rua Halfeld",
+      "subtitle": "rua · Centro e Jardim Paineiras",
+      "lat": -21.761348,
+      "lng": -43.349607
+    },
+    {
+      "kind": "street",
+      "title": "Rua Bertha Halfeld Paleta",
+      "subtitle": "rua · Jardim Natal e Francisco Bernardino",
+      "lat": -21.735064,
+      "lng": -43.392337
+    },
+    {
+      "kind": "street",
+      "title": "Rua Regina Ladeira Halfeld",
+      "subtitle": "rua · Nossa Senhora de Lourdes",
+      "lat": -21.77264,
+      "lng": -43.319239
+    },
+    {
+      "kind": "street",
+      "title": "Rua Altivo Halfeld",
+      "subtitle": "rua · Vila Ideal",
+      "lat": -21.779113,
+      "lng": -43.33008
+    },
+    {
+      "kind": "street",
+      "title": "Rua Vereador Inácio Halfeld",
+      "subtitle": "rua · Benfica",
+      "lat": -21.691414,
+      "lng": -43.434974
+    },
+    {
+      "kind": "street",
+      "title": "Rua Coronel Sebastião Halfeld",
+      "subtitle": "rua · Remonta",
+      "lat": -21.678334,
+      "lng": -43.428976
+    },
+    {
+      "kind": "street",
+      "title": "Rua Cléa Gervason Halfeld",
+      "subtitle": "rua · Santa Cruz",
+      "lat": -21.714628,
+      "lng": -43.437354
+    },
+    {
+      "kind": "place",
+      "title": "Anexo Ignácio Halfeld",
+      "subtitle": "prefeitura · Rua Halfeld, 955 · Centro",
+      "lat": -21.76189,
+      "lng": -43.350428
+    }
+  ]
+}

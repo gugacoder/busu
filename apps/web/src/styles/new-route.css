@@ -1,0 +1,365 @@
+/* Novo trajeto (rota "/novo") e a gaveta de editar. Desenho em docs/07-desenho-novo-trajeto.md. */
+
+.steph small {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text2);
+}
+.steph h2 {
+  font-size: 22px;
+  line-height: 1.15;
+}
+.nt-note {
+  font-size: 13px;
+  color: var(--text2);
+}
+.nt-off {
+  font-size: 14px;
+  font-weight: 700;
+  border-left: 5px solid var(--warn);
+  padding-left: 10px;
+}
+.nt-h {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  margin-top: 4px;
+}
+.nt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+/* uma opção tocável (ponto, lugar, bairro, linha): marcada = borda grossa de ação e a caixa preenchida */
+.pick {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 10px;
+  text-align: left;
+  background: var(--surface);
+  border: 2px solid var(--text2);
+  border-radius: var(--r);
+  cursor: pointer;
+}
+.pick[aria-checked="true"],
+.pick[aria-pressed="true"] {
+  border: var(--bw) solid var(--action);
+  padding: 7px 9px;
+}
+.pick-box {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--text);
+  border-radius: 6px;
+  font-weight: 800;
+  font-size: 15px;
+}
+.pick-box.round {
+  border-radius: 50%;
+}
+.pick[aria-checked="true"] .pick-box {
+  background: var(--action);
+  border-color: var(--action);
+  color: var(--on-action);
+}
+.pick .num {
+  align-self: center;
+}
+.pick-b {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pick-k {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text2);
+}
+.pick-to {
+  display: flex;
+  flex-direction: column;
+  font-size: 15px;
+  line-height: 1.3;
+}
+.pick-to .dado {
+  align-self: flex-start;
+}
+.pick-a {
+  font-size: 12px;
+  color: var(--text2);
+}
+
+/* campo de texto */
+.fld {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.fld input {
+  min-height: 48px;
+  padding: 0 12px;
+  border: 2px solid var(--text);
+  border-radius: var(--rs);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 17px;
+  font-weight: 700;
+}
+.nt-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chip {
+  min-height: var(--tap);
+  padding: 0 14px;
+  border: 2px solid var(--text);
+  border-radius: 999px;
+  background: var(--surface);
+  font-weight: 700;
+  font-size: 14px;
+  cursor: pointer;
+}
+.chip[aria-pressed="true"] {
+  background: var(--text);
+  color: var(--bg);
+}
+
+/* esquema de posição dos pontos: não é mapa, não tem ruas */
+.skt {
+  display: block;
+  width: 100%;
+  max-width: 260px;
+  height: auto;
+  align-self: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+.skt-r {
+  fill: none;
+  stroke: var(--text2);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+}
+.skt-n {
+  font-size: 11px;
+  font-weight: 700;
+  fill: var(--text2);
+}
+.skt-me {
+  fill: var(--text);
+}
+.skt-s {
+  fill: var(--surface);
+  stroke: var(--text);
+  stroke-width: 2.5;
+}
+.skt-s.on {
+  fill: var(--action);
+  stroke: var(--action);
+}
+.skt-l {
+  font-size: 12px;
+  font-weight: 800;
+  fill: var(--text);
+}
+.skt-l.on {
+  fill: var(--on-action);
+}
+
+/* resumo antes de guardar */
+.nt-sum {
+  background: var(--surface);
+  border: 2px solid var(--text);
+  border-radius: var(--r);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 14px;
+}
+.nt-sum h3 {
+  font-size: var(--title);
+  line-height: 1.15;
+}
+.nt-lines {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+/* dois botões lado a lado (voltar e continuar; não remover e remover) */
+.two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.mt-act.two {
+  display: grid;
+}
+
+/* editar um trajeto */
+.trh.with-edit {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.trh.with-edit .btn {
+  min-height: var(--tap);
+  flex: none;
+  font-size: 14px;
+}
+.btn.danger {
+  border-color: var(--err);
+  background: var(--err-bg);
+}
+
+/* ---------- Explorar (rota "/explorar"). Desenho em docs/08-desenho-explorar.md ---------- */
+.ex-od {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 2px solid var(--text);
+  border-radius: var(--r);
+  overflow: hidden;
+}
+.ex-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 6px 12px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.ex-row + .ex-row {
+  border-top: 1px solid var(--line);
+}
+.ex-row[aria-expanded="true"] {
+  background: var(--bg);
+}
+.odl {
+  width: 40px;
+  flex: none;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text2);
+}
+.ex-n {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+}
+.ex-ph {
+  color: var(--text2);
+}
+.ex-t {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--action);
+}
+.ex-ed {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ex-wait {
+  font-size: 16px;
+  font-weight: 700;
+}
+/* onde embarcar: vem antes da lista */
+.emb {
+  background: var(--surface);
+  border: var(--bw) solid var(--action);
+  border-radius: var(--r);
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.emb > small {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text2);
+}
+.emb > b {
+  font-size: 19px;
+  line-height: 1.15;
+}
+.emb > span {
+  font-size: 14px;
+}
+.emb-no {
+  font-size: 13px;
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--text2);
+}
+.ex-count {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+/* ---------- passo 4.2: o Explorar enxuto ---------- */
+.emb-d {
+  font-size: 13px;
+}
+.emb-d summary {
+  min-height: var(--tap);
+  display: inline-flex;
+  align-items: center;
+  color: var(--action);
+  font-weight: 700;
+  cursor: pointer;
+}
+.emb-d p {
+  font-variant-numeric: tabular-nums;
+}
+/* a letra do ponto de embarque, em cada linha da lista */
+.btag {
+  font-size: 11px;
+  font-weight: 800;
+  background: var(--action);
+  color: var(--on-action);
+  border-radius: calc(var(--rs) / 2);
+  padding: 0 6px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.pick-w {
+  font-weight: 700;
+}
+
+/* o sentido de um ponto (os próximos bairros), acima do que passa nele */
+.pick-s {
+  font-size: 15px;
+  font-weight: 800;
+}
