@@ -8,9 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
-    "icons": "node scripts/make-icons.mjs",
-    "splash": "node scripts/make-splash.mjs"
+    "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
     "leaflet": "^1.9.4",

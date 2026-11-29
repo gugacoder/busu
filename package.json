@@ -16,6 +16,8 @@
     "dev:server": "npm run dev --workspace apps/server",
     "dev:web": "npm run dev --workspace apps/web",
     "build:web": "npm run build --workspace apps/web",
-    "warmup": "npm run warmup --workspace apps/server --"
+    "warmup": "npm run warmup --workspace apps/server --",
+    "brand": "node scripts/brand.mjs",
+    "screenshots": "node scripts/screenshots.mjs"
   }
 }

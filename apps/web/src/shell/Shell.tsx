@@ -40,6 +40,20 @@ export function BottomNav() {
   );
 }
 
+/**
+ * A marca no topo: o logo horizontal gerado de brand/busu (npm run brand), um arquivo por tema.
+ * Quem escolhe qual aparece é o CSS (shell.css), pelo mesmo critério dos tokens de cor. A altura é
+ * fixa e a largura segue a proporção do próprio arquivo.
+ */
+export function BrandMark() {
+  return (
+    <div class="brand">
+      <img class="brand-light" src="/logo-h-light.svg" alt="Busu" />
+      <img class="brand-dark" src="/logo-h-dark.svg" alt="Busu" />
+    </div>
+  );
+}
+
 /** Avisos de topo: sem rede e versão nova. */
 export function StatusBanners() {
   const online = useOnline();
@@ -83,6 +97,7 @@ export function Shell({ children }: { children: ComponentChildren }) {
     <div class="app">
       <main class="app-content" ref={content}>
         <div class="app-page">
+          <BrandMark />
           <StatusBanners />
           {children}
         </div>

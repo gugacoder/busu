@@ -14,6 +14,7 @@ beforeAll(async () => {
   await writeFile(join(dir, "index.html"), "<!doctype html><title>app</title>");
   await writeFile(join(dir, "assets", "app-abc123.js"), "console.log(1)");
   await writeFile(join(dir, "sw.js"), "self.x=1");
+  await writeFile(join(dir, "workbox-2fbc6a65.js"), "self.w=1");
   await writeFile(join(dir, "manifest.webmanifest"), "{}");
   await writeFile(join(dir, "icon.png"), "png");
   app = createApp();
@@ -35,6 +36,11 @@ describe("front estático", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
     expect(res.headers.get("content-type")).toMatch(/javascript/);
+  });
+  it("biblioteca do service worker (nome com hash, na raiz): cache longo", async () => {
+    const res = await app.request("/workbox-2fbc6a65.js");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
   });
   it("sw.js e manifesto: no-cache e tipo certo", async () => {
     const sw = await app.request("/sw.js");

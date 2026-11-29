@@ -32,6 +32,34 @@
   gap: 10px;
 }
 
+/* a marca: um arquivo por tema, escolhido como os tokens de cor (claro, automático, escuro) */
+.brand {
+  display: flex;
+  align-items: center;
+}
+.brand img {
+  display: block;
+  height: 26px;
+  width: auto;
+}
+.brand .brand-dark {
+  display: none;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .brand .brand-light {
+    display: none;
+  }
+  :root:not([data-theme="light"]) .brand .brand-dark {
+    display: block;
+  }
+}
+[data-theme="dark"] .brand .brand-light {
+  display: none;
+}
+[data-theme="dark"] .brand .brand-dark {
+  display: block;
+}
+
 .page-head {
   display: flex;
   align-items: center;

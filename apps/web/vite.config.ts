@@ -3,7 +3,9 @@ import preact from "@preact/preset-vite";
 import { VitePWA } from "vite-plugin-pwa";
 import pkg from "./package.json" with { type: "json" };
 
-// Cores do manifesto: o manifesto não tem versão escura, então usa o fundo do tema claro.
+// Cores do manifesto: o manifesto não tem versão escura, então usa o fundo do tema claro (--bg).
+// É a mesma cor do fundo das imagens de abertura (PAGE_BG em scripts/brand.mjs) e da primeira tela:
+// abertura do sistema, splash e app não piscam entre si.
 const THEME_COLOR = "#f3f4f7";
 
 const inTest = Boolean(process.env["VITEST"]);
@@ -20,7 +22,8 @@ export default defineConfig({
         // "prompt": a versão nova espera; o app avisa e a pessoa decide quando trocar.
         registerType: "prompt",
         injectRegister: false,
-        includeAssets: ["favicon.svg", "apple-touch-icon.png"],
+        // os arquivos de public já entram no cache pelo globPatterns abaixo
+        includeAssets: [],
         manifest: {
           id: "/",
           name: "Busu",
@@ -40,12 +43,18 @@ export default defineConfig({
             { src: "/icon-maskable-192.png", sizes: "192x192", type: "image/png", purpose: "maskable" },
             { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
           ],
+          // capturas do app de verdade, para o convite de instalação (npm run screenshots)
+          screenshots: [
+            { src: "/screenshots/narrow.png", sizes: "1170x2532", type: "image/png", form_factor: "narrow", label: "Explorar: os ônibus que levam de um lugar a outro" },
+            { src: "/screenshots/wide.png", sizes: "1920x1080", type: "image/png", form_factor: "wide", label: "Explorar, em tela larga" },
+          ],
         },
         workbox: {
           // Guarda o esqueleto do app (HTML, JS, CSS, ícones). Dados da API ficam de fora neste passo.
           globPatterns: ["**/*.{js,css,html,svg,png,ico,webmanifest}"],
-          // as imagens de abertura do iPhone só servem na hora de instalar: não entram no cache do app
-          globIgnores: ["splash/**"],
+          // Fora do cache do app: as imagens de abertura do iPhone (26 arquivos, perto de 1 MB; cada aparelho
+          // usa uma só, e o iOS a guarda ao instalar) e as capturas do convite de instalação.
+          globIgnores: ["splash/**", "screenshots/**"],
           navigateFallback: "/index.html",
           navigateFallbackDenylist: [/^\/api\//],
           cleanupOutdatedCaches: true,

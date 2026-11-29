@@ -31,7 +31,8 @@ const NO_CACHE = new Set(["index.html", "sw.js", "manifest.webmanifest", "regist
 
 function cacheControl(rel: string): string {
   if (NO_CACHE.has(rel)) return "no-cache";
-  if (rel.startsWith("assets/")) return "public, max-age=31536000, immutable";
+  // nome com hash do conteúdo: os assets do Vite e a biblioteca do service worker (workbox-<hash>.js)
+  if (rel.startsWith("assets/") || /^workbox-[0-9a-f]{8,}\.js$/.test(rel)) return "public, max-age=31536000, immutable";
   return "public, max-age=3600";
 }
 
