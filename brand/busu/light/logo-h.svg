@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100" width="300" height="100">
-  <g transform="translate(0 0) scale(1)">
+<svg xmlns="http://www.w3.org/2000/svg" version="1.0" width="100pt" height="20pt" viewBox="0 0 100 20" preserveAspectRatio="xMidYMid">
+  <g transform="translate(0 0) scale(0.2)">
     <rect x="26" y="74" width="13" height="12" rx="4" fill="#ff6a13"/>
     <rect x="61" y="74" width="13" height="12" rx="4" fill="#ff6a13"/>
     <rect x="18" y="14" width="64" height="66" rx="16" fill="#ff6a13"/>
@@ -8,5 +8,5 @@
     <circle cx="34" cy="64" r="5" fill="#ffffff"/>
     <circle cx="66" cy="64" r="5" fill="#ffffff"/>
   </g>
-  <text x="100" y="71" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-weight="800" font-size="64" letter-spacing="-1" text-anchor="start" fill="#0b1220">Busu</text>
+  <text x="23" y="16.6" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-weight="800" font-size="19" letter-spacing="-0.5" text-anchor="start" fill="#0b1220">Busu</text>
 </svg>
