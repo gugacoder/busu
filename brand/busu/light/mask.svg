@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" version="1.0" width="100pt" height="100pt" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid">
+<svg xmlns="http://www.w3.org/2000/svg" version="1.0" width="100px" height="100px" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid">
   <g transform="translate(0 0) scale(1)">
     <rect x="26" y="74" width="13" height="12" rx="4" fill="#808080"/>
     <rect x="61" y="74" width="13" height="12" rx="4" fill="#808080"/>
