@@ -26,6 +26,26 @@ Porta em `PORT` (padrão 8787); endereço em `HOST` (padrão `127.0.0.1`, ou sej
 
 Teste rápido do servidor: `GET http://localhost:8787/health` devolve `{"ok":true}`.
 
+### Login por e-mail com código
+
+Ao abrir sem sessão, o app mostra a tela de entrada: e-mail, depois o código de 6 números que chega por e-mail. Não há senha.
+
+| variável | para quê | padrão |
+|---|---|---|
+| `AUTH_ALLOWED_EMAILS` | quem pode entrar, separado por vírgula, sem diferenciar maiúsculas (`a@example.com,b@example.com`) | vazia: qualquer e-mail |
+| `HOSTINGER_MAIL_API_KEY` | chave da Hostinger Mail API, que envia o código | sem ela: ver abaixo |
+| `MAIL_FROM` | a caixa que envia (tem de ser uma caixa dessa chave) | sem ela: ver abaixo |
+| `MAIL_API_BASE` | endereço da API de e-mail (nos testes, um servidor falso) | `https://api.mail.hostinger.com` |
+| `SESSION_TTL_DAYS` | dias sem uso até a sessão vencer (cada uso renova) | `60` |
+| `DATA_DIR` | pasta das sessões e dos dados de cada conta (não regenerável) | `apps/server/.data/`; na imagem Docker, `/data/accounts` |
+
+- **Sem `HOSTINGER_MAIL_API_KEY` ou `MAIL_FROM`:** fora de produção (`NODE_ENV` diferente de `production`), o código é escrito no registro do servidor (`login (sem envio de e-mail configurado): código de ...`), para desenvolver sem e-mail. Em produção o app sobe normalmente, mas o pedido de código responde 503 "Login indisponível: envio de e-mail não configurado." O código nunca vai para o registro em produção.
+- **Rotas:** `POST /api/auth/request` `{email}` (a resposta é a mesma esteja o e-mail na lista ou não), `POST /api/auth/verify` `{email, code}`, `GET /api/auth/me`, `POST /api/auth/logout`. Todas as outras rotas `/api/*` exigem sessão e respondem 401 em JSON sem ela; `/health` e os arquivos do front seguem públicos.
+- **Código:** 6 dígitos aleatórios, guardado só como hash, em memória; vale 10 minutos e 5 tentativas. Limites: 1 pedido por e-mail por minuto, 5 por e-mail e 10 por IP a cada 15 minutos; 30 tentativas de código por IP a cada 15 minutos.
+- **Sessão:** token aleatório num cookie `HttpOnly; SameSite=Lax; Path=/` (com `Secure` quando o pedido chega por HTTPS, direto ou via `X-Forwarded-Proto` com `TRUST_PROXY=1`). O servidor guarda só o hash do token.
+- **Pedido forjado (CSRF):** `POST`/`PUT` em `/api/*` só passam com `Origin` igual ao endereço do próprio app.
+- **Dados por conta:** `GET` e `PUT /api/account` guardam trajetos, lugares guardados e tema (contrato em `apps/server/src/account/contract.ts`), um arquivo JSON por conta em `DATA_DIR`, com escrita atômica. No app, o servidor é a verdade e o `localStorage` é a cópia para abrir sem rede; no primeiro login num aparelho, o que já estava no `localStorage` sobe para a conta, juntado sem duplicar (`apps/web/src/account/sync.ts`).
+
 ### `GET /api/journeys`: de X para Y, sem baldeação
 
 `/api/journeys?from=<lat>,<lng>&to=<lat>,<lng>`, com opcionais `fromStops=<id,id>` (pontos de embarque de um trajeto guardado), `fromRadius` e `toRadius` (metros, padrão 400). Devolve as linhas que passam perto da origem e chegam perto do destino, no sentido certo, com as próximas partidas (real ou tabela) e onde cada uma deixa. O contrato da resposta está documentado em `apps/server/src/journeys/contract.ts`. Entrada inválida dá 400 com a mensagem em português.
@@ -55,6 +75,7 @@ Quem responde é o Photon (`photon.komoot.io`), sobre os dados do OpenStreetMap;
 - `src/journeys/`: o cálculo "de X para Y" (índice de pontos, cálculo puro, orquestrador, rota e contrato).
 - `src/places/`: bairro por ponto, linha de cada viagem e as três rotas de lugares.
 - `src/source/photon/`: o adaptador do geocodificador (cliente HTTP com fila e pausa, tipos crus, contrato do app, conversões, cache em memória); `src/geocode/`: a rota `/api/geocode` e o contrato dela.
+- `src/auth/`: login por código e sessões (serviço, rotas, guarda de sessão, CSRF, armazenamento em arquivo); `src/account/`: os dados por conta; `src/mail/`: o envio do código (`mailer.ts` é a interface, `hostinger.ts` fala com a Hostinger Mail API).
 - `src/app.ts`: o servidor Hono (sem nada específico de Node); `src/node.ts`: o ponto de entrada em Node.
 - `test/fixtures/mobilibus/`: respostas reais gravadas da API, usadas nos testes.
 - `test/fixtures/photon/`: respostas gravadas do Photon ("Rua Halfeld", "rodoviária", e "Rua do Exemplo", um lugar fictício com duas ruas de mesmo nome em bairros diferentes).
@@ -74,8 +95,9 @@ Num servidor novo o índice de pontos está vazio (a base não busca ponto por c
 
 PWA em Vite + Preact + TypeScript, CSS puro com tokens (visual Sóbrio, de `docs/04-preview/visual.html`).
 
-- Temas: claro, automático (padrão, segue o celular) e escuro. A escolha fica em `localStorage` e é aplicada antes da primeira pintura. Tokens em `src/styles/tokens.css`; o teste de contraste (`test/contrast.test.ts`) falha se um par de cores cair abaixo de 7:1 (texto principal) ou 4,5:1 (secundário e selos).
+- Entrada: `src/auth/` tem a tela de entrada (`Login.tsx`) e a guarda de sessão em volta do app (`Gate.tsx`); `src/account/sync.ts` leva trajetos, lugares e tema para a conta. "Sair" fica no fim dos Ajustes. O service worker não guarda nada de `/api/*`.
+- Temas: claro, automático (padrão, segue o celular) e escuro. A escolha fica em `localStorage` (e na conta) e é aplicada antes da primeira pintura. Tokens em `src/styles/tokens.css`; o teste de contraste (`test/contrast.test.ts`) falha se um par de cores cair abaixo de 7:1 (texto principal) ou 4,5:1 (secundário e selos).
 - Casca: barra de baixo (Meus trajetos, Novo trajeto, Explorar), roteador próprio sobre a History API (`/`, `/novo`, `/explorar`, `/ajustes`), faixas de aviso (sem rede, versão nova) e a régua de tier `useTier`.
 - `/vitrine` (só em desenvolvimento) mostra os componentes de base nos dois temas.
-- Origem e destino (Explorar e Novo trajeto) são caixas de endereço, em `src/places/`: sugestões de `/api/geocode`, "apontar no mapa" e lugares guardados com nome (`localStorage`, chave `busu:lugares`). O mapa é o Leaflet com os tiles padrão do OpenStreetMap; ele só é baixado quando alguém abre o mapa (import dinâmico em `src/places/MapPicker.tsx`), e os tiles não entram no cache do PWA.
+- Origem e destino (Explorar e Novo trajeto) são caixas de endereço, em `src/places/`: sugestões de `/api/geocode`, "apontar no mapa" e lugares guardados com nome (na conta; cópia em `localStorage`, chave `busu:lugares`). O mapa é o Leaflet com os tiles padrão do OpenStreetMap; ele só é baixado quando alguém abre o mapa (import dinâmico em `src/places/MapPicker.tsx`), e os tiles não entram no cache do PWA.
 - Marca: a fonte é `brand/busu/` (SVG, claro e escuro). Logos, favicon, ícones do PWA e imagens de abertura do iPhone em `apps/web/public` são gerados dela e ficam guardados no repositório; ninguém os edita à mão. Para regerar depois de mudar a marca: `npm run brand` (precisa de um Edge ou Chrome instalado; `BROWSER_PATH` aponta outro). As capturas do convite de instalação (`public/screenshots`) são tiradas do app rodando: `npm run screenshots`.

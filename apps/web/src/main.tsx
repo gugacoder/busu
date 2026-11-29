@@ -6,7 +6,9 @@ import "./styles/components.css";
 import "./styles/journeys.css";
 import "./styles/new-route.css";
 import "./styles/places.css";
+import "./styles/auth.css";
 import { App } from "./app.tsx";
+import { AuthGate } from "./auth/Gate.tsx";
 import { migrateLegacyStorage } from "./lib/legacy-storage.ts";
 import { initTheme } from "./theme/theme.ts";
 import { syncPathFromLocation } from "./router/router.tsx";
@@ -16,5 +18,11 @@ import { registerServiceWorker } from "./pwa/register.ts";
 migrateLegacyStorage();
 initTheme();
 syncPathFromLocation();
-render(<App />, document.getElementById("app")!);
+// a guarda de sessão fica em volta do app: sem sessão, o que aparece é a tela de entrada
+render(
+  <AuthGate>
+    <App />
+  </AuthGate>,
+  document.getElementById("app")!,
+);
 registerServiceWorker();

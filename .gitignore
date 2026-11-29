@@ -11,3 +11,10 @@ apps/server/.cache-test/
 docs/acordar.md
 docs/acordar-brainstorm.md
 docs/evidencias/
+
+# sessões e dados de conta do servidor em desenvolvimento (não vão a público)
+apps/server/.data/
+
+# segredos e valores por máquina (chave do e-mail, lista de quem entra)
+.env
+.env.*

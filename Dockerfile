@@ -24,7 +24,8 @@ FROM node:24-alpine
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=8787 \
-    CACHE_DIR=/data/cache
+    CACHE_DIR=/data/cache \
+    DATA_DIR=/data/accounts
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
@@ -32,9 +33,9 @@ COPY apps/server/package.json apps/server/
 COPY apps/server/src apps/server/src
 COPY apps/server/test/fixtures/mobilibus apps/server/test/fixtures/mobilibus
 COPY --from=build /app/apps/web/dist apps/web/dist
-RUN mkdir -p /data/cache && chown -R node:node /data
+RUN mkdir -p /data/cache /data/accounts && chown -R node:node /data
 USER node
-VOLUME /data/cache
+VOLUME /data/cache /data/accounts
 EXPOSE 8787
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD wget -q -O /dev/null "http://127.0.0.1:${PORT}/health" || exit 1

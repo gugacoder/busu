@@ -1,0 +1,212 @@
+/*
+  Tela de entrada (src/auth/Login.tsx). Desenhada por tier:
+  - celular: a tela inteira é o formulário; marca no alto, campo e botão na largura do polegar;
+  - tablet e desktop: um cartão no centro, com largura própria (nada estica de borda a borda);
+  - TV: o mesmo cartão, maior, para ler de longe.
+*/
+
+/* o app por baixo da guarda de sessão não ganha caixa própria */
+.gate-app {
+  display: contents;
+}
+
+.login {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: var(--bg);
+  padding: calc(env(safe-area-inset-top) + 8vh) calc(env(safe-area-inset-right) + 20px) calc(env(safe-area-inset-bottom) + 24px)
+    calc(env(safe-area-inset-left) + 20px);
+  overflow-y: auto;
+}
+.login-wait {
+  justify-content: center;
+  padding-top: 0;
+}
+
+.login-card {
+  width: 100%;
+  max-width: 24rem;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.login-logo {
+  display: flex;
+  justify-content: center;
+}
+.login-logo img {
+  display: block;
+  height: 112px;
+  width: auto;
+}
+.login-logo .brand-dark {
+  display: none;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .login-logo .brand-light {
+    display: none;
+  }
+  :root:not([data-theme="light"]) .login-logo .brand-dark {
+    display: block;
+  }
+}
+[data-theme="dark"] .login-logo .brand-light {
+  display: none;
+}
+[data-theme="dark"] .login-logo .brand-dark {
+  display: block;
+}
+
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.login-form h1 {
+  font-size: var(--title);
+  font-weight: var(--title-w);
+}
+.login-lead {
+  font-size: 15px;
+  color: var(--text2);
+}
+.login-lead b {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.login-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.login-field span {
+  font-size: 14px;
+  font-weight: 700;
+}
+.login-field input {
+  width: 100%;
+  min-height: 52px;
+  padding: 0 14px;
+  border: 2px solid var(--text2);
+  border-radius: var(--rs);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  /* 16 px ou mais: o iPhone não dá zoom ao focar */
+  font-size: 17px;
+}
+.login-field input::placeholder {
+  color: var(--text2);
+  opacity: 1;
+}
+.login-field input:focus-visible {
+  border-color: var(--action);
+}
+.login-field input[aria-invalid="true"] {
+  border-color: var(--err);
+}
+.login-field input.login-code {
+  font-size: 28px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.35em;
+  text-align: center;
+  /* o espaçamento depois do último número desloca o texto: compensa para ficar no centro */
+  padding-left: calc(14px + 0.35em);
+}
+.login-field input.login-code::placeholder {
+  font-weight: 400;
+}
+
+.login-error {
+  font-size: 14px;
+  padding: 9px 12px;
+  border-radius: var(--rs);
+  border: 2px solid var(--err);
+  background: var(--err-bg);
+  color: var(--text);
+}
+.login-note {
+  font-size: 13px;
+  color: var(--text2);
+}
+
+.login-more {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.login-more .btn {
+  flex-direction: column;
+  gap: 0;
+  font-size: 14px;
+  line-height: 1.2;
+}
+
+/* conta, na tela de Ajustes: o "Sair" é discreto, do tamanho do texto, à esquerda */
+.setting .btn.inline {
+  align-self: flex-start;
+  min-height: var(--tap);
+}
+.setting .account-mail {
+  color: var(--text);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+/* tablet e desktop: cartão no centro */
+@media (min-width: 48rem) {
+  .login {
+    justify-content: center;
+    padding-top: calc(env(safe-area-inset-top) + 24px);
+  }
+  .login-card {
+    max-width: 26rem;
+    padding: 32px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+  }
+  .login-field input {
+    background: var(--bg);
+  }
+}
+
+/* TV: maior, para ler de longe */
+@media (min-width: 160rem) {
+  .login-card {
+    max-width: 34rem;
+    padding: 44px;
+    gap: 24px;
+  }
+  .login-logo img {
+    height: 150px;
+  }
+  .login-form h1 {
+    font-size: 28px;
+  }
+  .login-lead {
+    font-size: 19px;
+  }
+  .login-field span,
+  .login-error,
+  .login-note {
+    font-size: 17px;
+  }
+  .login-field input {
+    min-height: 64px;
+    font-size: 22px;
+  }
+  .login-field input.login-code {
+    font-size: 36px;
+  }
+  .login .btn {
+    min-height: 58px;
+    font-size: 19px;
+  }
+}

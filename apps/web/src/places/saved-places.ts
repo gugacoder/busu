@@ -1,10 +1,12 @@
 /*
-  Lugares guardados com nome ("Casa", "Trabalho"). Moram no aparelho (localStorage) e aparecem
+  Lugares guardados com nome ("Casa", "Trabalho"). A cópia de trabalho mora no aparelho (localStorage);
+  com sessão, a verdade é a conta no servidor (src/account/sync.ts). Aparecem
   primeiro nas sugestões das caixas de endereço. O nome é a identidade: guardar outro lugar com
   o mesmo nome troca o lugar.
 */
 import { fold } from "../journeys/draft.ts";
 import type { Place } from "../journeys/explore.ts";
+import { touchLocal } from "../lib/local-changes.ts";
 import { createStore, useStore } from "../lib/store.ts";
 
 export const SAVED_PLACES_KEY = "busu:lugares";
@@ -39,7 +41,19 @@ function write(list: SavedPlace[]): SavedPlace[] {
     // sem armazenamento: não há onde guardar; a tela segue com o que tinha
   }
   changes.set(changes.get() + 1);
+  touchLocal();
   return readSavedPlaces();
+}
+
+/** Troca a lista inteira pela que veio da conta (sem avisar a sincronização: ela é quem chama). */
+export function replaceSavedPlaces(list: readonly SavedPlace[]): void {
+  try {
+    if (list.length === 0) localStorage.removeItem(SAVED_PLACES_KEY);
+    else localStorage.setItem(SAVED_PLACES_KEY, JSON.stringify(list));
+  } catch {
+    // sem armazenamento: vale o que a tela já tinha
+  }
+  changes.set(changes.get() + 1);
 }
 
 const sameName = (a: string, b: string) => fold(a) === fold(b);

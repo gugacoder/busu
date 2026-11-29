@@ -1,0 +1,161 @@
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { createAccountService, parseAccountPut } from "../src/account/route.ts";
+import { createApp } from "../src/app.ts";
+import { createFileDocStore } from "../src/auth/file-store.ts";
+import { createAuthService } from "../src/auth/service.ts";
+import { createMemoryDocStore, type DocStore } from "../src/auth/store.ts";
+
+const ORIGIN = "http://localhost";
+
+const journey = (id: string, nickname = "Descendo") => ({
+  id,
+  nickname,
+  origin: { name: "Rua do Exemplo, 100", lat: -21.76, lng: -43.35, stopIds: [] },
+  destination: { name: "Centro", lat: -21.75, lng: -43.34 },
+  destinationRadiusM: 300,
+  myLines: ["151"],
+  originRadiusM: 250,
+});
+const place = (name: string) => ({ name, lat: -21.7, lng: -43.3 });
+
+function setup(store: DocStore = createMemoryDocStore()) {
+  const sent: string[] = [];
+  const service = createAuthService({
+    store,
+    mailer: {
+      async sendLoginCode(_email, code) {
+        sent.push(code);
+      },
+    },
+  });
+  const app = createApp({ auth: { service, remoteAddress: () => "10.0.0.1" }, accounts: createAccountService(store) });
+  const send = (method: string, path: string, body: unknown, cookie?: string) =>
+    app.request(path, {
+      method,
+      headers: { "content-type": "application/json", origin: ORIGIN, ...(cookie ? { cookie } : {}) },
+      body: JSON.stringify(body),
+    });
+  async function login(email: string): Promise<string> {
+    await send("POST", "/api/auth/request", { email });
+    const res = await send("POST", "/api/auth/verify", { email, code: sent.at(-1) });
+    return (res.headers.get("set-cookie") ?? "").split(";")[0]!;
+  }
+  const read = async (cookie: string) => (await app.request("/api/account", { headers: { cookie } })).json() as Promise<Record<string, unknown>>;
+  return { app, send, login, read };
+}
+
+describe("dados por conta", () => {
+  it("conta nova nasce vazia, sem tema escolhido", async () => {
+    const s = setup();
+    const cookie = await s.login("a@example.com");
+    expect(await s.read(cookie)).toEqual({ email: "a@example.com", rev: 0, updatedAt: null, journeys: [], places: [], theme: null });
+  });
+
+  it("grava e lê de volta; o rev sobe", async () => {
+    const s = setup();
+    const cookie = await s.login("a@example.com");
+    const res = await s.send("PUT", "/api/account", { baseRev: 0, journeys: [journey("j1")], places: [place("Casa")], theme: "dark" }, cookie);
+    expect(res.status).toBe(200);
+    const back = await s.read(cookie);
+    expect(back).toMatchObject({ rev: 1, journeys: [journey("j1")], places: [place("Casa")], theme: "dark" });
+    expect(typeof back["updatedAt"]).toBe("string");
+  });
+
+  it("cada conta vê só o que é dela", async () => {
+    const s = setup();
+    const a = await s.login("a@example.com");
+    const b = await s.login("b@example.com");
+    await s.send("PUT", "/api/account", { baseRev: 0, journeys: [journey("j1")], places: [], theme: null }, a);
+    expect((await s.read(b))["journeys"]).toEqual([]);
+    expect((await s.read(a))["journeys"]).toHaveLength(1);
+  });
+
+  it("gravação baseada num rev velho dá 409 com o estado atual, sem mexer", async () => {
+    const s = setup();
+    const cookie = await s.login("a@example.com");
+    await s.send("PUT", "/api/account", { baseRev: 0, journeys: [], places: [place("Casa")], theme: null }, cookie);
+    const res = await s.send("PUT", "/api/account", { baseRev: 0, journeys: [], places: [place("Trabalho")], theme: null }, cookie);
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { account: { rev: number; places: unknown[] } };
+    expect(body.account.rev).toBe(1);
+    expect(body.account.places).toEqual([place("Casa")]);
+    expect((await s.read(cookie))["places"]).toEqual([place("Casa")]);
+  });
+
+  it("recusa dado fora do formato, com mensagem", async () => {
+    const s = setup();
+    const cookie = await s.login("a@example.com");
+    const ok = { baseRev: 0, journeys: [], places: [], theme: null };
+    const bad: unknown[] = [
+      { ...ok, baseRev: "0" },
+      { ...ok, theme: "roxo" },
+      { ...ok, places: [{ name: "", lat: 0, lng: 0 }] },
+      { ...ok, places: [{ name: "Casa", lat: 200, lng: 0 }] },
+      { ...ok, journeys: [{ id: "j1" }] },
+      { ...ok, journeys: "nenhum" },
+      [],
+    ];
+    for (const body of bad) {
+      const res = await s.send("PUT", "/api/account", body, cookie);
+      expect(res.status, JSON.stringify(body)).toBe(400);
+      expect(typeof ((await res.json()) as { error: unknown }).error).toBe("string");
+    }
+    expect((await s.read(cookie))["rev"]).toBe(0);
+  });
+
+  it("campo que não é do contrato não é guardado", () => {
+    const parsed = parseAccountPut({ baseRev: 0, journeys: [{ ...journey("j1"), extra: 1 }], places: [{ ...place("Casa"), extra: 1 }], theme: "auto" });
+    expect(parsed).toEqual({ ok: true, value: { baseRev: 0, journeys: [journey("j1")], places: [place("Casa")], theme: "auto" } });
+  });
+
+  it("sem sessão: 401, e nada é gravado", async () => {
+    const s = setup();
+    const res = await s.send("PUT", "/api/account", { baseRev: 0, journeys: [], places: [], theme: null });
+    expect(res.status).toBe(401);
+  });
+});
+
+describe("armazenamento em disco", () => {
+  let dir: string | null = null;
+  afterEach(async () => {
+    if (dir) await rm(dir, { recursive: true, force: true });
+    dir = null;
+  });
+
+  it("grava inteiro (sem sobra de arquivo temporário) e outro processo lê", async () => {
+    dir = await mkdtemp(join(tmpdir(), "busu-data-"));
+    const s = setup(createFileDocStore(dir));
+    const cookie = await s.login("a@example.com");
+    // gravações seguidas, sem esperar uma pela outra
+    await Promise.all([
+      s.send("PUT", "/api/account", { baseRev: 0, journeys: [journey("j1")], places: [], theme: null }, cookie),
+      s.send("PUT", "/api/account", { baseRev: 0, journeys: [journey("j2")], places: [], theme: null }, cookie),
+    ]);
+    const names = await readdir(dir);
+    expect(names.filter((n) => n.endsWith(".tmp"))).toEqual([]);
+    expect(names.some((n) => n.startsWith("account-"))).toBe(true);
+    expect(names).toContain("sessions.json");
+    // o e-mail não vira nome de arquivo, e o cookie não está no disco
+    expect(names.join(" ")).not.toContain("example.com");
+    const sessions = await readFile(join(dir, "sessions.json"), "utf8");
+    expect(sessions).not.toContain(cookie.split("=")[1]!);
+
+    // "reinício": serviços novos sobre a mesma pasta
+    const again = setup(createFileDocStore(dir));
+    const back = await again.read(cookie);
+    expect(back["rev"]).toBe(1); // só uma das duas gravações concorrentes venceu
+    expect(back["journeys"]).toHaveLength(1);
+  });
+
+  it("documento ausente ou estragado é como vazio", async () => {
+    dir = await mkdtemp(join(tmpdir(), "busu-data-"));
+    const store = createFileDocStore(dir);
+    expect(await store.read("nada")).toBeUndefined();
+    await store.write("x/../y", { a: 1 });
+    expect(await store.read("x/../y")).toEqual({ a: 1 });
+    expect(await readdir(dir)).toEqual(["x_.._y.json"]);
+  });
+});

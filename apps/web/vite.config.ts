@@ -50,7 +50,9 @@ export default defineConfig({
           ],
         },
         workbox: {
-          // Guarda o esqueleto do app (HTML, JS, CSS, ícones). Dados da API ficam de fora neste passo.
+          // Guarda só o esqueleto do app (HTML, JS, CSS, ícones). Nada de /api/* entra no cache do service
+          // worker: não há runtimeCaching, e as respostas autenticadas (inclusive /api/auth/*) saem do
+          // servidor com "Cache-Control: no-store". Não acrescente cache de /api aqui.
           globPatterns: ["**/*.{js,css,html,svg,png,ico,webmanifest}"],
           // Fora do cache do app: as imagens de abertura do iPhone (26 arquivos, perto de 1 MB; cada aparelho
           // usa uma só, e o iOS a guarda ao instalar) e as capturas do convite de instalação.

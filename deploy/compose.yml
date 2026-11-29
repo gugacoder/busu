@@ -4,7 +4,9 @@
 # Stack layout on the host (copy this file to the stack root as docker-compose.yml):
 #   <stack>/docker-compose.yml
 #   <stack>/src/     the repository
-#   <stack>/data/    the cache (chown 1000:1000)
+#   <stack>/data/      the cache (chown 1000:1000); regenerable
+#   <stack>/accounts/  sessions and per-account data (chown 1000:1000); NOT regenerable, back it up
+#   <stack>/.env       secrets and per-host values (never committed); see the variables below
 #
 # The image is built beforehand with the host's capped builder:
 #   docker build -t busu:latest ./src
@@ -21,8 +23,15 @@ services:
       TRUST_PROXY: "1"        # Traefik sets X-Forwarded-For; the app uses it for the per-IP limit
       RATE_LIMIT: "120"       # requests/minute per IP on /api/* (0 = off)
       NODE_OPTIONS: "--max-old-space-size=192"
+      # Login by e-mail code. Values come from <stack>/.env (or the shell); none is written here.
+      AUTH_ALLOWED_EMAILS: ${AUTH_ALLOWED_EMAILS:-}        # comma-separated; empty = any e-mail may sign in
+      HOSTINGER_MAIL_API_KEY: ${HOSTINGER_MAIL_API_KEY:-}  # without it, sign-in answers "login indisponível"
+      MAIL_FROM: ${MAIL_FROM:-}                            # the mailbox that sends the code
+      MAIL_API_BASE: ${MAIL_API_BASE:-}                    # empty = https://api.mail.hostinger.com
+      SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-60}            # a session ends after this many days without use
     volumes:
       - ./data:/data/cache    # on the host: chown 1000:1000 ./data (the container runs as user "node")
+      - ./accounts:/data/accounts   # DATA_DIR: sessions and what each account saved; chown 1000:1000 ./accounts
     mem_limit: 384m
     logging:
       driver: json-file

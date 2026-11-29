@@ -1,4 +1,5 @@
 import { useCallback } from "preact/hooks";
+import { touchLocal } from "../lib/local-changes.ts";
 import { createStore, useStore } from "../lib/store.ts";
 
 export type ThemeChoice = "light" | "auto" | "dark";
@@ -66,9 +67,24 @@ export function initTheme(): ThemeChoice {
 }
 
 export function setTheme(choice: ThemeChoice): void {
+  applyRemoteTheme(choice);
+  touchLocal();
+}
+
+/** Guarda e aplica o tema que veio da conta (sem avisar a sincronização: ela é quem chama). */
+export function applyRemoteTheme(choice: ThemeChoice): void {
   saveTheme(choice);
   applyTheme(choice);
   themeStore.set(choice);
+}
+
+/** A pessoa já escolheu um tema neste aparelho? (sem nada guardado, o "auto" é só o padrão) */
+export function hasStoredTheme(): boolean {
+  try {
+    return isThemeChoice(localStorage.getItem(THEME_KEY));
+  } catch {
+    return false;
+  }
 }
 
 export function useTheme(): [ThemeChoice, (c: ThemeChoice) => void] {

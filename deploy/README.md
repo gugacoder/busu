@@ -7,7 +7,7 @@ The app is one Node 24 process (API + built front on port 8787). Compose does no
 ```sh
 # on the VPS, with the project copied to the machine
 cd busu/deploy
-mkdir -p data && sudo chown 1000:1000 data     # the container runs as user "node" (uid 1000)
+mkdir -p data accounts && sudo chown 1000:1000 data accounts   # the container runs as user "node" (uid 1000)
 export BUSU_HOST=busu.<VPS-IP>.nip.io          # e.g. busu.203.0.113.10.nip.io
 docker compose up -d --build
 docker compose ps                              # "healthy" after ~20 s
@@ -15,6 +15,24 @@ curl -s https://$BUSU_HOST/health              # {"ok":true}
 ```
 
 To keep the variable between sessions, put `BUSU_HOST=...` in `deploy/.env` (Compose reads it).
+
+## Sign-in (e-mail code)
+
+The app asks for an e-mail and sends a 6-digit code; there is no password. Put these in `deploy/.env` (never in the repository; `.env` is git-ignored):
+
+```sh
+HOSTINGER_MAIL_API_KEY=...            # Hostinger Mail API key
+MAIL_FROM=busu@example.com            # a mailbox that key owns; the code is sent from it
+AUTH_ALLOWED_EMAILS=a@example.com,b@example.com   # who may sign in (case-insensitive); empty = anyone
+# optional
+# MAIL_API_BASE=https://api.mail.hostinger.com
+# SESSION_TTL_DAYS=60
+```
+
+- Without `HOSTINGER_MAIL_API_KEY` or `MAIL_FROM` the app still starts, but asking for a code answers 503 "Login indisponível: envio de e-mail não configurado." The startup log says so. In production the code is never written to the log.
+- If the key does not own the `MAIL_FROM` mailbox, sending fails; the log shows `e-mail de login: falhou para t***@example.com (...)`. The log only ever has the status and the masked recipient.
+- The answer to "send me a code" is the same whether or not the e-mail is on the list, so the list cannot be probed. For the same reason the app does not wait for the mail service: a failed send shows only in the log.
+- The session cookie is `HttpOnly; SameSite=Lax; Secure` (Secure because Traefik sets `X-Forwarded-Proto: https` and `TRUST_PROXY=1`). State-changing requests must carry an `Origin` equal to the public host, so keep Traefik forwarding the `Host` header unchanged (its default).
 
 ## Switch to the final domain
 
@@ -30,7 +48,10 @@ docker image prune -f        # frees the old layers (disk is scarce)
 
 ## Data
 
-The disk cache of Mobilibus answers lives in `deploy/data/` (mounted at `/data/cache`, variable `CACHE_DIR`). It is regenerable; deleting it only makes the first requests slower. Back it up only if you want to avoid re-downloading.
+Two folders, two different kinds of data:
+
+- `deploy/data/` (mounted at `/data/cache`, variable `CACHE_DIR`): the disk cache of Mobilibus answers. It is regenerable; deleting it only makes the first requests slower. Back it up only if you want to avoid re-downloading.
+- `deploy/accounts/` (mounted at `/data/accounts`, variable `DATA_DIR`): `sessions.json` (hashes of the session tokens, never the tokens) and one `account-<hash>.json` per account (saved journeys, saved places, theme, and the e-mail). **Not regenerable: back it up.** Deleting `sessions.json` signs everyone out; deleting an account file erases what that person saved.
 
 ## Warm the cache
 
@@ -57,4 +78,5 @@ For a real data call, use the app itself after startup: `curl -s "https://$BUSU_
 
 - Per-IP limit on `/api/*`: `RATE_LIMIT` requests per minute (default 120, 0 disables). `TRUST_PROXY=1` (set in compose) makes the app use the last `X-Forwarded-For` entry, i.e. the client IP Traefik saw. Without it, every visitor would share Traefik's IP. Do not set it if the container is reachable without Traefik.
 - Memory limit 384 MB, Node heap 192 MB; logs rotate at 5 MB x 3 files.
-- No auth: anyone on the internet can use the app, and `/api/geocode` forwards typed text to photon.komoot.io.
+- Every `/api/*` data route needs a session (401 otherwise); `/health`, `/api/auth/*` and the static front stay public. `/api/geocode` forwards typed text to photon.komoot.io, now only for signed-in people.
+- Sign-in limits (in memory, reset on restart): one code per e-mail per minute, 5 per e-mail and 10 per IP every 15 minutes; a code lasts 10 minutes and 5 attempts; 30 code attempts per IP every 15 minutes. Pending codes live only in memory, so a restart invalidates codes not yet used (sessions survive).

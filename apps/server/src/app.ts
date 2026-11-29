@@ -1,4 +1,6 @@
 import { Hono } from "hono";
+import { type AccountService, registerAccountRoutes } from "./account/route.ts";
+import { type AuthRouteOptions, registerAuth } from "./auth/route.ts";
 import { registerGeocodeRoute } from "./geocode/route.ts";
 import { registerJourneyRoute } from "./journeys/route.ts";
 import type { JourneyService } from "./journeys/service.ts";
@@ -16,6 +18,13 @@ export interface AppOptions {
   geocoder?: Geocoder;
   /** Per-IP limit on `/api/*`; without it there is no limit (`/health` and the front are never limited). */
   rateLimit?: RateLimitOptions;
+  /**
+   * Login por e-mail com código. Com ele, toda rota `/api/*` exige sessão (401), menos `/api/auth/*`;
+   * `/health` e o front seguem públicos. Sem ele (testes das rotas de dados), não há login.
+   */
+  auth?: AuthRouteOptions;
+  /** Dados por conta (`/api/account`); só existe com `auth`. */
+  accounts?: AccountService;
 }
 
 /** Núcleo do servidor: só APIs web padrão (nada de Node), para poder ir à borda. */
@@ -23,6 +32,10 @@ export function createApp(options: AppOptions = {}): Hono {
   const app = new Hono();
   app.get("/health", (c) => c.json({ ok: true }));
   if (options.rateLimit) app.use("/api/*", createRateLimit(options.rateLimit));
+  if (options.auth) {
+    registerAuth(app, options.auth);
+    if (options.accounts) registerAccountRoutes(app, options.accounts);
+  }
   registerJourneyRoute(app, options.journeys);
   registerPlaceRoutes(app, options.places);
   registerGeocodeRoute(app, options.geocoder);

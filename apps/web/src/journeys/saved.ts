@@ -1,8 +1,11 @@
 /*
   O trajeto guardado: "de X para Y", com o apelido que a pessoa deu.
-  Mora só no aparelho (localStorage). As linhas não são guardadas: quem diz quais servem é a API,
+  A cópia de trabalho mora no aparelho (localStorage), para abrir sem rede; com sessão, a verdade é
+  a conta no servidor (src/account/sync.ts leva cada mudança para lá). As linhas não são guardadas: quem diz quais servem é a API,
   a cada consulta. Guarda-se apenas quais delas a pessoa marcou como "minhas".
 */
+
+import { touchLocal } from "../lib/local-changes.ts";
 
 export interface SavedPlace {
   /** Como a pessoa lê o lugar ("Rua Orlando Riani, 336", "Centro"). */
@@ -92,4 +95,5 @@ export function saveJourneys(journeys: SavedJourney[], storage?: Pick<Storage, "
   } catch {
     // modo privado ou armazenamento cheio: os trajetos valem só nesta sessão
   }
+  if (!storage) touchLocal();
 }
