@@ -1,6 +1,6 @@
 # Marca Busu
 
-Marca inicial, provisória. Lê-se "bu-zú" em português (de busão) e "bus-you" em inglês.
+Marca inicial, provisória, para o dono editar. Lê-se "bu-zú" em português (de busão) e "bus-you" em inglês.
 
 ## As pastas
 
