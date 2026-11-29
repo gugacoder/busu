@@ -19,13 +19,16 @@ const BRAND = join(root, "brand", "busu");
 const OUT = join(root, "apps", "web", "public");
 const INDEX = join(root, "apps", "web", "index.html");
 
-// Fundo das imagens de abertura: o --bg do tema claro (apps/web/src/styles/tokens.css), que é
-// também o background_color do manifesto e o fundo do creative.svg. Os três andam juntos.
+// Fundo das imagens de abertura claras: o --bg do tema claro (apps/web/src/styles/tokens.css), que é
+// também o background_color do manifesto e o fundo do light/creative.svg. Os três andam juntos.
 const PAGE_BG = "#f3f4f7";
+// Fundo das imagens de abertura escuras: o --bg do tema escuro, no mesmo tokens.css.
+const PAGE_BG_DARK = "#0e1218";
 // Fundo do ícone maskable e do apple-touch: a cor de fundo do próprio icon.svg, para ir até a borda.
 const ICON_BG = "#012d44";
 
-// iPhones, em pontos CSS (em pé) e densidade. Cada um gera uma imagem em pé e uma deitada.
+// iPhones, em pontos CSS (em pé) e densidade. Cada um gera, em pé e deitado, uma imagem clara
+// (fonte brand/busu/light) e uma escura (fonte brand/busu/dark): o iPhone escolhe pela media query.
 const DEVICES = [
   { w: 440, h: 956, r: 3, name: "iPhone 17 Pro Max, 16 Pro Max" },
   { w: 430, h: 932, r: 3, name: "iPhone 16 Plus, 15 Plus, 15 Pro Max, 14 Pro Max" },
@@ -42,23 +45,26 @@ const DEVICES = [
   { w: 320, h: 568, r: 2, name: "iPhone SE (1ª)" },
 ];
 
-const targets = DEVICES.flatMap((d) => {
+const THEMES = ["light", "dark"];
+const sizes = DEVICES.flatMap((d) => {
   const pw = d.w * d.r;
   const ph = d.h * d.r;
   return [
-    { ...d, file: `splash-${pw}x${ph}.png`, size: `${pw}x${ph}`, orientation: "portrait" },
-    { ...d, file: `splash-${ph}x${pw}.png`, size: `${ph}x${pw}`, orientation: "landscape" },
+    { ...d, size: `${pw}x${ph}`, orientation: "portrait" },
+    { ...d, size: `${ph}x${pw}`, orientation: "landscape" },
   ];
 });
+const targets = sizes.flatMap((s) => THEMES.map((theme) => ({ ...s, theme, file: `splash-${theme}-${s.size}.png` })));
 
 const run = spawnSync(
   process.execPath,
-  [join(here, "derive-brand.mjs"), BRAND, OUT, "--bg", PAGE_BG, "--icon-bg", ICON_BG, "--splash", targets.map((t) => t.size).join(",")],
+  [join(here, "derive-brand.mjs"), BRAND, OUT, "--bg", PAGE_BG, "--bg-dark", PAGE_BG_DARK, "--icon-bg", ICON_BG, "--splash", sizes.map((s) => s.size).join(",")],
   { stdio: "inherit" },
 );
 if (run.status !== 0) process.exit(run.status ?? 1);
 
-// Não deixa sobrar a imagem de abertura de um aparelho que saiu da lista (só splash-*.png gerados).
+// Não deixa sobrar a imagem de abertura de um aparelho que saiu da lista, nem as de nome antigo,
+// sem tema (só splash-*.png gerados).
 const wanted = new Set(targets.map((t) => t.file));
 for (const f of readdirSync(join(OUT, "splash"))) {
   if (/^splash-.*\.png$/.test(f) && !wanted.has(f)) {
@@ -69,7 +75,7 @@ for (const f of readdirSync(join(OUT, "splash"))) {
 
 const links = targets.map(
   (t) =>
-    `    <link rel="apple-touch-startup-image" href="/splash/${t.file}" media="(device-width: ${t.w}px) and (device-height: ${t.h}px) and (-webkit-device-pixel-ratio: ${t.r}) and (orientation: ${t.orientation})" /> <!-- ${t.name} -->`,
+    `    <link rel="apple-touch-startup-image" href="/splash/${t.file}" media="(device-width: ${t.w}px) and (device-height: ${t.h}px) and (-webkit-device-pixel-ratio: ${t.r}) and (orientation: ${t.orientation}) and (prefers-color-scheme: ${t.theme})" /> <!-- ${t.name}, ${t.theme === "dark" ? "escuro" : "claro"} -->`,
 );
 const html = readFileSync(INDEX, "utf8");
 const block = /(<!-- splash:início -->)[\s\S]*?(\n[ \t]*<!-- splash:fim -->)/;

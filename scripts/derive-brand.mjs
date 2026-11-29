@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 // Derives every app image from a brand folder. Never redraws: copies, scales, centers.
 //
-//   node derive-brand.mjs <BRAND_DIR> <OUT_DIR> [--bg #rrggbb] [--icon-bg #rrggbb] [--splash 1170x2532,...]
+//   node derive-brand.mjs <BRAND_DIR> <OUT_DIR> [--bg #rrggbb] [--bg-dark #rrggbb] [--icon-bg #rrggbb] [--splash 1170x2532,...]
 //
 // BRAND_DIR: <brand>/{light,dark}/{logo,logo-h,logo-v}.svg (+ optional icon, favicon, mask, creative)
 // OUT_DIR:   where the app serves static files (e.g. apps/web/public)
-// --bg:      opaque background of the splash images (the app's page background)
+// --bg:      opaque background of the light splash images (the app's light page background)
+// --bg-dark: opaque background of the dark splash images (the app's dark page background); default #000000
 // --icon-bg: opaque background of maskable and apple-touch icons; default = --bg. When icon.svg has its
 //            own solid background, pass that same color so the icon reaches the edge.
-// --splash:  comma-separated WIDTHxHEIGHT list of iPhone startup images to render into OUT_DIR/splash
+// --splash:  comma-separated WIDTHxHEIGHT list of iPhone startup images to render into OUT_DIR/splash,
+//            one per theme: splash-light-WxH.png (from light/, on --bg) and splash-dark-WxH.png
+//            (from dark/, on --bg-dark)
 //
 // No npm dependency. Needs Node 22+ (global WebSocket/fetch) and an installed Edge or Chrome,
 // driven headless over the DevTools protocol. Override the browser with BROWSER_PATH.
@@ -27,19 +30,20 @@ const flag = (name) => {
   return v;
 };
 const BG = flag("--bg") ?? "#ffffff";
+const BG_DARK = flag("--bg-dark") ?? "#000000";
 // icon.svg often carries its own solid background; maskable and apple-touch must continue it to the edge
 const ICON_BG = flag("--icon-bg") ?? BG;
 const SPLASH = (flag("--splash") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 const [srcArg, outArg] = args;
 
 if (!srcArg || !outArg) {
-  console.error("usage: node derive-brand.mjs <BRAND_DIR> <OUT_DIR> [--bg #rrggbb] [--splash WxH,WxH]");
+  console.error("usage: node derive-brand.mjs <BRAND_DIR> <OUT_DIR> [--bg #rrggbb] [--bg-dark #rrggbb] [--icon-bg #rrggbb] [--splash WxH,WxH]");
   process.exit(1);
 }
 const SRC = path.resolve(srcArg);
 const OUT = path.resolve(outArg);
-if (!/^#[0-9a-f]{6}$/i.test(BG) || !/^#[0-9a-f]{6}$/i.test(ICON_BG)) {
-  console.error(`--bg and --icon-bg must be #rrggbb, got ${BG} and ${ICON_BG}`);
+if (![BG, BG_DARK, ICON_BG].every((c) => /^#[0-9a-f]{6}$/i.test(c))) {
+  console.error(`--bg, --bg-dark and --icon-bg must be #rrggbb, got ${BG}, ${BG_DARK} and ${ICON_BG}`);
   process.exit(1);
 }
 
@@ -65,7 +69,8 @@ const chain = (theme, names) => {
 const FAVICON = chain("light", ["favicon", "mask", "icon", "logo"]);
 const APP_ICON = chain("light", ["icon", "logo"]);
 const MASK = has("light/mask.svg") ? "light/mask.svg" : null;
-const CREATIVE = has("light/creative.svg") ? "light/creative.svg" : null;
+// splash background per theme; each theme draws from its own folder
+const SPLASH_BG = { light: BG, dark: BG_DARK };
 
 // ---- 2. plan ----------------------------------------------------------------------------
 const SVG_COPIES = [
@@ -97,27 +102,30 @@ for (const spec of SPLASH) {
   }
   const w = Number(m[1]);
   const h = Number(m[2]);
-  if (CREATIVE) {
-    // creative is a full-bleed square: cover the canvas, centered. Safe from 2:1 to 1:2.
-    PNG_TARGETS.push({ src: CREATIVE, out: `splash/splash-${w}x${h}.png`, w, h, cover: true, bg: BG });
-  } else {
-    // no creative: the wordmark for that orientation, inside the central half of the canvas.
-    const src = w >= h ? "light/logo-h.svg" : "light/logo-v.svg";
-    PNG_TARGETS.push({ src, out: `splash/splash-${w}x${h}.png`, w, h, frame: 200, bg: BG });
+  for (const t of THEMES) {
+    const out = `splash/splash-${t}-${w}x${h}.png`;
+    if (has(`${t}/creative.svg`)) {
+      // creative is a full-bleed square: cover the canvas, centered. Safe from 2:1 to 1:2.
+      PNG_TARGETS.push({ src: `${t}/creative.svg`, out, w, h, cover: true, bg: SPLASH_BG[t] });
+    } else {
+      // no creative: the wordmark for that orientation, inside the central half of the canvas.
+      const src = w >= h ? `${t}/logo-h.svg` : `${t}/logo-v.svg`;
+      PNG_TARGETS.push({ src, out, w, h, frame: 200, bg: SPLASH_BG[t] });
+    }
   }
 }
 
 // ---- 3. svg copies ----------------------------------------------------------------------
 mkdirSync(OUT, { recursive: true });
 if (SPLASH.length) mkdirSync(path.join(OUT, "splash"), { recursive: true });
-console.log(`derive-brand\n  from ${SRC}\n  to   ${OUT}\n  bg   ${BG}\n`);
+console.log(`derive-brand\n  from ${SRC}\n  to   ${OUT}\n  bg   ${BG} (light) ${BG_DARK} (dark)\n`);
 
 for (const [src, out] of SVG_COPIES) {
   const from = path.join(SRC, src);
   copyFileSync(from, path.join(OUT, out));
   const kb = statSync(from).size / 1024;
   const warn = kb > 20 ? "   <-- over 20 KB: editor metadata? clean the source" : "";
-  console.log(`svg  ${out.padEnd(26)} <- ${src} (${kb.toFixed(1)} KB)${warn}`);
+  console.log(`svg  ${out.padEnd(34)} <- ${src} (${kb.toFixed(1)} KB)${warn}`);
 }
 
 // ---- 4. rasterize with a headless browser over CDP --------------------------------------
@@ -224,7 +232,7 @@ try {
     });
     writeFileSync(path.join(OUT, t.out), Buffer.from(shot.data, "base64"));
     const how = t.cover ? "cover" : `frame ${t.frame}`;
-    console.log(`png  ${t.out.padEnd(26)} <- ${t.src} ${t.w}x${t.h} ${how}${t.bg ? ` on ${t.bg}` : " transparent"}`);
+    console.log(`png  ${t.out.padEnd(34)} <- ${t.src} ${t.w}x${t.h} ${how}${t.bg ? ` on ${t.bg}` : " transparent"}`);
   }
 } catch (err) {
   failed = true;

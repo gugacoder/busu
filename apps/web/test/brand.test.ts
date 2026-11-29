@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 /*
   A marca ligada ao app: tudo o que index.html e o manifesto pedem existe em public (gerado por
-  `npm run brand`), e a cor de abertura é o fundo do tema claro.
+  `npm run brand`), e a cor de cada abertura é o fundo do seu tema.
 */
 const web = join(import.meta.dirname, "..");
 const pub = join(web, "public");
@@ -15,6 +15,7 @@ const brandScript = readFileSync(join(web, "..", "..", "scripts", "brand.mjs"), 
 
 const first = (re: RegExp, text: string): string => re.exec(text)?.[1] ?? "";
 const lightBg = first(/--bg:\s*(#[0-9a-f]{6})/i, tokens);
+const darkBg = first(/\[data-theme="dark"\]\s*\{[^}]*?--bg:\s*(#[0-9a-f]{6})/i, tokens);
 
 describe("marca no PWA", () => {
   it("todo arquivo local citado em index.html existe em public", () => {
@@ -38,12 +39,27 @@ describe("marca no PWA", () => {
     expect(links.map((l) => l.file).sort()).toEqual(readdirSync(join(pub, "splash")).sort());
     expect(new Set(links.map((l) => l.media)).size).toBe(links.length);
     for (const l of links) {
-      const size = /^splash-(\d+)x(\d+)\.png$/.exec(l.file);
+      const size = /^splash-(light|dark)-(\d+)x(\d+)\.png$/.exec(l.file);
       expect(size, l.file).not.toBeNull();
-      const landscape = Number(size?.[1]) > Number(size?.[2]);
+      const landscape = Number(size?.[2]) > Number(size?.[3]);
       expect(l.media, l.file).toContain(`orientation: ${landscape ? "landscape" : "portrait"}`);
+      expect(l.media, l.file).toContain(`(prefers-color-scheme: ${size?.[1]})`);
       expect(l.media, l.file).toMatch(/device-width: \d+px\) and \(device-height: \d+px\) and \(-webkit-device-pixel-ratio: [23]\)/);
     }
+    // cada aparelho e orientação tem o par: a mesma media, trocando só o tema
+    const twin = (m: string) => m.replace("scheme: light", "scheme: dark");
+    const light = links.filter((l) => l.file.startsWith("splash-light-"));
+    const dark = links.filter((l) => l.file.startsWith("splash-dark-"));
+    expect(light.length).toBeGreaterThan(0);
+    expect(dark.map((l) => l.media).sort()).toEqual(light.map((l) => twin(l.media)).sort());
+    expect(dark.map((l) => l.file).sort()).toEqual(light.map((l) => l.file.replace("-light-", "-dark-")).sort());
+  });
+
+  it("fundo da abertura escura = fundo do tema escuro", () => {
+    expect(darkBg).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(darkBg).not.toBe(lightBg);
+    expect(first(/const PAGE_BG_DARK = "(#[0-9a-f]{6})"/, brandScript)).toBe(darkBg);
+    expect(html).toContain(`<meta name="theme-color" content="${darkBg}" media="(prefers-color-scheme: dark)"`);
   });
 
   it("manifesto: any e maskable em arquivos separados, e todos existem", () => {
