@@ -7,6 +7,7 @@ import { createApp } from "../src/app.ts";
 import { createAuthService } from "../src/auth/service.ts";
 import { createMemoryDocStore } from "../src/auth/store.ts";
 import { ACCOUNT_BODY_LIMIT, AUTH_BODY_LIMIT, DEFAULT_BODY_LIMIT } from "../src/body-limit.ts";
+import { cookiesOf } from "./helpers.ts";
 
 const ORIGIN = "http://localhost";
 
@@ -26,9 +27,11 @@ function setup() {
   const send = (method: string, path: string, body: string, headers: Record<string, string> = {}) =>
     app.request(path, { method, headers: { "content-type": "application/json", origin: ORIGIN, ...headers }, body });
   async function login(): Promise<string> {
-    await send("POST", "/api/auth/request", JSON.stringify({ email: "teste@example.com" }));
-    const res = await send("POST", "/api/auth/verify", JSON.stringify({ email: "teste@example.com", code: sent.at(-1) }));
-    return (res.headers.get("set-cookie") ?? "").split(";")[0]!;
+    const asked = await send("POST", "/api/auth/request", JSON.stringify({ email: "teste@example.com" }));
+    const res = await send("POST", "/api/auth/verify", JSON.stringify({ email: "teste@example.com", code: sent.at(-1) }), {
+      cookie: cookiesOf(asked)[0]!,
+    });
+    return cookiesOf(res)[0]!;
   }
   return { app, send, login, sent };
 }
@@ -114,9 +117,10 @@ describe("limite de tamanho do corpo em /api/*", () => {
     await expect413(await s.app.request(req));
   });
 
-  it("conta: até 512 KB passa à rota; acima, 413 antes de ler", async () => {
+  it("conta: até 128 KB passa à rota; acima, 413 antes de ler", async () => {
     const s = setup();
     const cookie = await s.login();
+    expect(ACCOUNT_BODY_LIMIT).toBe(128 * 1024);
     const data = { baseRev: 0, journeys: [], places: [], theme: null };
     const ok = await s.send("PUT", "/api/account", jsonOfSize(ACCOUNT_BODY_LIMIT, data), { cookie });
     expect(ok.status).toBe(200);

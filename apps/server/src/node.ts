@@ -7,17 +7,23 @@ import { createAccountService } from "./account/route.ts";
 import { createApp } from "./app.ts";
 import { createFileDocStore } from "./auth/file-store.ts";
 import { describeLoginConfig, loginConfigFromEnv } from "./auth/config.ts";
-import { createAuthService } from "./auth/service.ts";
+import { createAuthService, SESSIONS_DOC } from "./auth/service.ts";
 import { createHostingerMailer } from "./mail/hostinger.ts";
 import { createLogMailer, type Mailer } from "./mail/mailer.ts";
 import { mountStatic } from "./static.ts";
 import { createCachedLoader } from "./cache/cached-loader.ts";
+import { createSplitStore } from "./cache/bounded-store.ts";
 import { createDiskStore } from "./cache/disk-store.ts";
 import { createJourneyService } from "./journeys/service.ts";
 import { loadStopIndexFromCache } from "./journeys/stop-index.ts";
 import { createPlaceService } from "./places/service.ts";
 import { loadTripLinesFromCache } from "./places/trip-lines.ts";
-import { createMobilibusHttp, createMobilibusRawApi, createMobilibusSource } from "./source/mobilibus/index.ts";
+import {
+  createMobilibusHttp,
+  createMobilibusRawApi,
+  createMobilibusSource,
+  DEPARTURES_KEY_PREFIX,
+} from "./source/mobilibus/index.ts";
 import { createPhotonGeocoder, createPhotonHttp } from "./source/photon/index.ts";
 
 // A configuração do login é conferida antes de tudo: em produção, sem lista de quem entra (e sem
@@ -38,12 +44,20 @@ const dataDir = process.env["DATA_DIR"] || fileURLToPath(new URL("../.data/", im
 const maxNewTrips = Number(process.env["MAX_NEW_TRIPS"] || Number.NaN);
 
 const store = createDiskStore(cacheDir);
-const source = createMobilibusSource({
-  api: createMobilibusRawApi(createMobilibusHttp()),
-  cache: createCachedLoader({ store }),
-});
 // O índice de pontos nasce das viagens já guardadas e cresce a cada viagem nova.
 const index = await loadStopIndexFromCache(store);
+const source = createMobilibusSource({
+  api: createMobilibusRawApi(createMobilibusHttp()),
+  cache: createCachedLoader({
+    // as partidas de um ponto que o índice não conhece (um ID inventado, por exemplo) não viram arquivo
+    store: createSplitStore({
+      durable: store,
+      isDurable: (key) =>
+        !key.startsWith(DEPARTURES_KEY_PREFIX) ||
+        index.getStop(Number(key.slice(DEPARTURES_KEY_PREFIX.length))) !== undefined,
+    }),
+  }),
+});
 // De que linha é cada viagem: vem das tabelas em cache, montado junto do índice.
 const places = createPlaceService({ index, lines: await loadTripLinesFromCache(store) });
 const journeys = createJourneyService({
@@ -68,14 +82,19 @@ const mailer: Mailer | null =
     : delivery.kind === "log"
       ? createLogMailer()
       : null;
-const docs = createFileDocStore(dataDir);
+const maxDataMb = Number(process.env["DATA_DIR_MAX_MB"]);
+const docs = createFileDocStore(dataDir, {
+  maxBytes: (maxDataMb > 0 ? maxDataMb : 500) * 1024 * 1024,
+  // sem gravar as sessões ninguém entraria nem sairia direito: elas contam no total, mas nunca são recusadas
+  alwaysWrite: [SESSIONS_DOC],
+});
 const auth = createAuthService({
   store: docs,
   mailer,
   allowedEmails: loginConfig.allowedEmails,
   sessionTtlMs: loginConfig.sessionTtlMs,
   sessionMaxMs: loginConfig.sessionMaxMs,
-  limits: { codesPerHour: loginConfig.codesPerHour },
+  limits: { codesPerHour: loginConfig.codesPerHour, codesPerDay: loginConfig.codesPerDay },
 });
 
 const app = createApp({

@@ -4,9 +4,11 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createAccountService, parseAccountPut } from "../src/account/route.ts";
 import { createApp } from "../src/app.ts";
-import { createFileDocStore } from "../src/auth/file-store.ts";
+import { createFileDocStore, DISK_BLOCK } from "../src/auth/file-store.ts";
 import { createAuthService } from "../src/auth/service.ts";
-import { createMemoryDocStore, type DocStore } from "../src/auth/store.ts";
+import { createMemoryDocStore, type DocStore, StorageFullError } from "../src/auth/store.ts";
+import { ACCOUNT_BODY_LIMIT } from "../src/body-limit.ts";
+import { cookiesOf } from "./helpers.ts";
 
 const ORIGIN = "http://localhost";
 
@@ -39,9 +41,9 @@ function setup(store: DocStore = createMemoryDocStore()) {
       body: JSON.stringify(body),
     });
   async function login(email: string): Promise<string> {
-    await send("POST", "/api/auth/request", { email });
-    const res = await send("POST", "/api/auth/verify", { email, code: sent.at(-1) });
-    return (res.headers.get("set-cookie") ?? "").split(";")[0]!;
+    const asked = await send("POST", "/api/auth/request", { email });
+    const res = await send("POST", "/api/auth/verify", { email, code: sent.at(-1) }, cookiesOf(asked)[0]);
+    return cookiesOf(res)[0]!;
   }
   const read = async (cookie: string) => (await app.request("/api/account", { headers: { cookie } })).json() as Promise<Record<string, unknown>>;
   return { app, send, login, read };
@@ -157,5 +159,65 @@ describe("armazenamento em disco", () => {
     await store.write("x/../y", { a: 1 });
     expect(await store.read("x/../y")).toEqual({ a: 1 });
     expect(await readdir(dir)).toEqual(["x_.._y.json"]);
+  });
+
+  it("no teto da pasta: crescer falha sem dano, ler e reduzir funcionam, e as sessões seguem gravando", async () => {
+    dir = await mkdtemp(join(tmpdir(), "busu-data-"));
+    const logs: string[] = [];
+    const store = createFileDocStore(dir, { maxBytes: 3 * DISK_BLOCK, alwaysWrite: ["sessions"], log: (l) => logs.push(l) });
+    const s = setup(store);
+    const cookie = await s.login("a@example.com"); // sessions.json: 1 bloco
+    const put = (baseRev: number, n: number) =>
+      s.send(
+        "PUT",
+        "/api/account",
+        { baseRev, journeys: [], places: Array.from({ length: n }, (_, i) => place(`Lugar ${i}`)), theme: null },
+        cookie,
+      );
+    expect((await put(0, 120)).status).toBe(200); // 2 blocos: no teto
+    const big = await put(1, 200);
+    expect(big.status).toBe(507);
+    expect(((await big.json()) as { error: string }).error).toMatch(/continua lá/);
+    const kept = await s.read(cookie);
+    expect([kept["rev"], (kept["places"] as unknown[]).length]).toEqual([1, 120]);
+    await s.login("b@example.com"); // entrar funciona no teto
+    expect((await put(1, 119)).status).toBe(200); // reduzir
+    expect((await put(2, 1)).status).toBe(200); // reduzir um bloco inteiro abre espaço
+    expect((await put(3, 120)).status).toBe(200);
+    expect(logs.filter((l) => l.includes("gravação recusada"))).toHaveLength(1);
+    expect(logs.filter((l) => l.includes("perto do teto"))).toHaveLength(1);
+    expect(logs.join("")).not.toContain("example.com");
+    expect((await readdir(dir)).filter((n) => n.endsWith(".tmp"))).toEqual([]);
+
+    // as sessões gravam mesmo acima do teto
+    await store.write("sessions", { x: "y".repeat(5 * DISK_BLOCK) });
+    expect(await store.read("sessions")).toEqual({ x: "y".repeat(5 * DISK_BLOCK) });
+  });
+
+  it("gravações paralelas de contas diferentes não passam do teto, nem depois de reiniciar", async () => {
+    dir = await mkdtemp(join(tmpdir(), "busu-data-"));
+    const folder = dir;
+    const open = () => createFileDocStore(folder, { maxBytes: 4 * DISK_BLOCK, log: () => undefined });
+    const store = open();
+    const results = await Promise.allSettled(Array.from({ length: 12 }, (_, i) => store.write(`account-${i}`, { i })));
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(4);
+    expect(await readdir(dir)).toHaveLength(4);
+    await expect(open().write("account-nova", {})).rejects.toBeInstanceOf(StorageFullError);
+  });
+});
+
+describe("tamanho de uma conta", () => {
+  it("uma conta grande de verdade (200 trajetos com 8 linhas e 8 pontos, 200 lugares) cabe nos 128 KB", () => {
+    const journeys = Array.from({ length: 200 }, (_, i) => ({
+      ...journey(`2f1c7a9e-0000-4000-8000-${String(i).padStart(12, "0")}`, `Trajeto número ${i}`),
+      origin: { ...place(`Rua do Exemplo Comprido, ${i}`), lat: -21.7612345, lng: -43.3498765, stopIds: Array.from({ length: 8 }, (_, n) => 28_325_000 + n) },
+      myLines: Array.from({ length: 8 }, (_, n) => String(100 + n)),
+    }));
+    const places = Array.from({ length: 200 }, (_, i) => ({ ...place(`Lugar guardado ${i}`), lat: -21.7612345, lng: -43.3498765 }));
+    const body = JSON.stringify({ baseRev: 12, journeys, places, theme: "dark" });
+    expect(parseAccountPut(JSON.parse(body)).ok).toBe(true);
+    const size = Buffer.byteLength(body);
+    expect(size).toBeGreaterThan(80 * 1024); // o teste mede algo grande
+    expect(size).toBeLessThan(ACCOUNT_BODY_LIMIT);
   });
 });

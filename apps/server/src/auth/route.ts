@@ -9,9 +9,16 @@
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { clientIp } from "../rate-limit.ts";
-import { type AuthService, normalizeEmail } from "./service.ts";
+import { normalizeEmail } from "./email.ts";
+import { type AuthService, CODE_TTL_MS } from "./service.ts";
 
 export const SESSION_COOKIE = "busu_session";
+/**
+ * O desafio do código: prende o código ao navegador que o pediu. Com HTTPS, o prefixo `__Host-` impede
+ * que outro subdomínio plante um; em desenvolvimento por HTTP o navegador recusaria esse nome.
+ */
+export const LOGIN_COOKIE = "__Host-busu_login";
+export const DEV_LOGIN_COOKIE = "busu_login";
 
 export interface AuthRouteOptions {
   service: AuthService;
@@ -103,6 +110,9 @@ export function registerAuth(app: Hono, options: AuthRouteOptions): void {
     });
   const clearCookie = (c: Context) => deleteCookie(c, SESSION_COOKIE, { path: "/", secure: secureOf(c) });
 
+  const loginCookieOf = (c: Context) => (secureOf(c) ? LOGIN_COOKIE : DEV_LOGIN_COOKIE);
+  const loginCookieOptions = (c: Context) => ({ httpOnly: true, sameSite: "Strict", path: "/", secure: secureOf(c) }) as const;
+
   // nada de /api/* fica em cache de navegador, proxy ou service worker
   app.use("/api/*", async (c, next) => {
     await next();
@@ -113,8 +123,15 @@ export function registerAuth(app: Hono, options: AuthRouteOptions): void {
   app.post("/api/auth/request", async (c) => {
     const email = normalizeEmail((await readJsonBody(c))?.["email"]);
     if (!email) return c.json<AuthErrorResponse>({ error: "Digite um e-mail válido." }, 400);
-    const result = await service.requestCode(email, ipOf(c));
-    if (result.ok) return c.json({ ok: true });
+    const result = await service.requestCode(email, ipOf(c), getCookie(c, loginCookieOf(c)));
+    if (result.ok) {
+      setCookie(c, loginCookieOf(c), result.challenge, { ...loginCookieOptions(c), maxAge: CODE_TTL_MS / 1000 });
+      return c.json({ ok: true });
+    }
+    // as recusas não trocam o cookie: um código que já chegou continua valendo
+    if (result.reason === "exhausted") {
+      return c.json<AuthErrorResponse>({ error: "Não conseguimos enviar códigos agora. Tente mais tarde." }, 503);
+    }
     if (result.reason === "unavailable") {
       return c.json<AuthErrorResponse>({ error: "Login indisponível: envio de e-mail não configurado." }, 503);
     }
@@ -129,9 +146,10 @@ export function registerAuth(app: Hono, options: AuthRouteOptions): void {
     if (!email || !/^\d{6}$/.test(code)) {
       return c.json<AuthErrorResponse>({ error: "Digite os 6 números do código." }, 400);
     }
-    const result = await service.verifyCode(email, code, ipOf(c));
+    const result = await service.verifyCode(email, code, ipOf(c), getCookie(c, loginCookieOf(c)));
     if (result.ok) {
       issueCookie(c, result.token, result.expiresInMs);
+      deleteCookie(c, loginCookieOf(c), loginCookieOptions(c));
       return c.json({ email: result.email });
     }
     if (result.reason === "limited") {
@@ -139,7 +157,7 @@ export function registerAuth(app: Hono, options: AuthRouteOptions): void {
       return c.json({ error: "Muitas tentativas. Espere um pouco e tente de novo.", retryAfterS: result.retryAfterS }, 429);
     }
     return c.json<AuthErrorResponse>(
-      { error: "Código incorreto ou vencido. Confira os números ou peça um código novo." },
+      { error: "Código incorreto ou vencido. Use o último código, no mesmo navegador em que o pediu, ou peça outro." },
       400,
     );
   });

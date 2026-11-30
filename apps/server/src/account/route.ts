@@ -2,7 +2,7 @@
 
 import type { Hono } from "hono";
 import { sha256Hex } from "../auth/crypto.ts";
-import type { DocStore } from "../auth/store.ts";
+import { type DocStore, StorageFullError } from "../auth/store.ts";
 import type {
   AccountConflictResponse,
   AccountData,
@@ -155,7 +155,7 @@ export function registerAccountRoutes(app: Hono, accounts: AccountService): void
   app.put("/api/account", async (c) => {
     let body: unknown;
     try {
-      // o tamanho já foi conferido antes de ler (body-limit.ts, em createApp): passou de 512 KB, é 413
+      // o tamanho já foi conferido antes de ler (body-limit.ts, em createApp): passou de 128 KB, é 413
       body = JSON.parse(await c.req.text());
     } catch {
       return c.json<AccountErrorResponse>({ error: "O corpo do pedido não é um JSON válido." }, 400);
@@ -163,7 +163,16 @@ export function registerAccountRoutes(app: Hono, accounts: AccountService): void
     const parsed = parseAccountPut(body);
     if (!parsed.ok) return c.json<AccountErrorResponse>({ error: parsed.error }, 400);
     const { baseRev, ...data } = parsed.value;
-    const result = await accounts.write(c.get("accountEmail"), data, baseRev);
+    let result: Awaited<ReturnType<AccountService["write"]>>;
+    try {
+      result = await accounts.write(c.get("accountEmail"), data, baseRev);
+    } catch (error) {
+      if (!(error instanceof StorageFullError)) throw error;
+      return c.json<AccountErrorResponse>(
+        { error: "Não há espaço para guardar mais dados agora. O que já estava guardado continua lá." },
+        507,
+      );
+    }
     if (!result.ok) {
       return c.json<AccountConflictResponse>(
         { error: "Outro aparelho gravou antes. Junte com o estado atual e tente de novo.", account: result.account },

@@ -1,6 +1,7 @@
 /** Rota de endereços: leitura e validação do pedido (mensagens em português) e a resposta. */
 
 import type { Hono } from "hono";
+import { isSourceBusy } from "../source/busy.ts";
 import { isPhotonError } from "../source/photon/errors.ts";
 import type { Geocoder } from "../source/photon/source.ts";
 import type { GeocodeErrorResponse, GeocodeResponse } from "./contract.ts";
@@ -35,9 +36,13 @@ export function registerGeocodeRoute(app: Hono, geocoder: Geocoder | undefined):
     if (!parsed.ok) return c.json<GeocodeErrorResponse>({ error: parsed.error }, 400);
     if (!geocoder) return c.json<GeocodeErrorResponse>({ error: "A busca de endereços não está disponível." }, 503);
     try {
-      const places = await geocoder.search(parsed.value.q);
+      const places = await geocoder.search(parsed.value.q, c.get("accountEmail") as string | undefined);
       return c.json<GeocodeResponse>({ query: parsed.value.q, results: places.slice(0, parsed.value.limit) });
     } catch (error) {
+      if (isSourceBusy(error)) {
+        c.header("Retry-After", "5");
+        return c.json<GeocodeErrorResponse>({ error: "A busca de endereços está ocupada. Tente de novo em instantes." }, 503);
+      }
       if (isPhotonError(error) && error.kind === "timeout") {
         return c.json<GeocodeErrorResponse>({ error: "O serviço de endereços demorou demais para responder." }, 504);
       }

@@ -8,6 +8,7 @@ import {
   UPSTREAM_LIMIT,
 } from "./config.ts";
 import { PhotonError } from "./errors.ts";
+import { createCallQueue } from "../call-queue.ts";
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -19,6 +20,8 @@ export interface PhotonHttpOptions {
   timeoutMs?: number;
   /** Quantos resultados pedir. */
   limit?: number;
+  /** Teto de chamadas pendentes, contando a que está em execução (padrão 10). */
+  maxPending?: number;
   /** Injetável para os testes não tocarem a rede. */
   fetch?: FetchLike;
   /** Relógio e espera injetáveis (testes). */
@@ -31,7 +34,7 @@ export interface PhotonHttp {
    * Busca um texto, na fila (uma chamada por vez), preso à caixa de Juiz de Fora.
    * O que sai daqui para fora é só o texto: nenhuma posição da pessoa, nenhum identificador.
    */
-  search(text: string): Promise<unknown>;
+  search(text: string, signal?: AbortSignal): Promise<unknown>;
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -46,24 +49,12 @@ export function createPhotonHttp(options: PhotonHttpOptions = {}): PhotonHttp {
   const now = options.now ?? (() => Date.now());
   const sleep = options.sleep ?? defaultSleep;
 
-  let tail: Promise<unknown> = Promise.resolve();
-  let lastFinishedAt: number | undefined;
-
-  function enqueue<T>(task: () => Promise<T>): Promise<T> {
-    const run = tail.then(async () => {
-      if (lastFinishedAt !== undefined) {
-        const wait = lastFinishedAt + minPauseMs - now();
-        if (wait > 0) await sleep(wait);
-      }
-      try {
-        return await task();
-      } finally {
-        lastFinishedAt = now();
-      }
-    });
-    tail = run.catch(() => undefined);
-    return run;
-  }
+  const queue = createCallQueue({
+    minPauseMs,
+    now,
+    sleep,
+    ...(options.maxPending !== undefined ? { maxPending: options.maxPending } : {}),
+  });
 
   function buildUrl(text: string): string {
     const query = new URLSearchParams({
@@ -119,9 +110,9 @@ export function createPhotonHttp(options: PhotonHttpOptions = {}): PhotonHttp {
   }
 
   return {
-    search(text) {
+    search(text, signal) {
       const url = buildUrl(text);
-      return enqueue(() => request(url));
+      return queue.run(() => request(url), signal);
     },
   };
 }

@@ -24,6 +24,7 @@ export interface LoginConfig {
   sessionTtlMs: number;
   sessionMaxMs: number;
   codesPerHour: number;
+  codesPerDay: number;
   secureCookie: boolean;
 }
 
@@ -76,7 +77,8 @@ export function loginConfigFromEnv(env: Env): LoginConfigResult {
       delivery,
       sessionTtlMs: positive(env["SESSION_TTL_DAYS"], 60) * DAY_MS,
       sessionMaxMs: positive(env["SESSION_MAX_DAYS"], 365) * DAY_MS,
-      codesPerHour: Math.floor(positive(env["AUTH_MAX_CODES_PER_HOUR"], DEFAULT_AUTH_LIMITS.codesPerHour)),
+      codesPerHour: Math.max(1, Math.floor(positive(env["AUTH_MAX_CODES_PER_HOUR"], DEFAULT_AUTH_LIMITS.codesPerHour))),
+      codesPerDay: Math.max(1, Math.floor(positive(env["AUTH_MAX_CODES_PER_DAY"], DEFAULT_AUTH_LIMITS.codesPerDay))),
       secureCookie: production,
     },
   };
@@ -95,5 +97,5 @@ export function describeLoginConfig(config: LoginConfig): string {
       ? "AUTH_OPEN_SIGNUP=1: qualquer e-mail pode entrar"
       : "qualquer e-mail pode entrar"
     : `${config.allowedEmails.length} e-mail(s) na lista`;
-  return `login: ${delivery}; ${who}; até ${config.codesPerHour} códigos por hora`;
+  return `login: ${delivery}; ${who}; até ${config.codesPerHour} códigos por hora e ${config.codesPerDay} por dia`;
 }

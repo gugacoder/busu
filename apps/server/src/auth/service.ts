@@ -1,9 +1,10 @@
 /**
  * Login por e-mail com código, e as sessões.
- * - o código (6 dígitos) nunca é guardado: só o hash, em memória, por 10 minutos e 5 tentativas;
- * - falhas contam também por e-mail, atravessando a troca de código: 5 na janela bloqueiam o e-mail
- *   por 15 minutos, e cada bloqueio seguinte dobra (até 4 horas); entrar zera;
- * - há um teto global de códigos enviados por hora (contra usar o app para encher caixas alheias);
+ * - o código (6 dígitos) vale só no navegador que o pediu: cada pedido gera um desafio aleatório, que
+ *   vai num cookie. Pedidos e erros de outra pessoa não mexem no código de ninguém, e não há bloqueio
+ *   por e-mail;
+ * - nem o código nem o desafio são guardados: só os hashes, em memória, por 10 minutos e 3 tentativas;
+ * - os envios têm cota por rede, por rede + caixa, por caixa e no total (hora e dia);
  * - a sessão é um token aleatório; no servidor fica só o hash dele, num documento durável;
  * - cada uso da sessão empurra a validade para a frente (renovação deslizante), mas nunca além do
  *   teto absoluto contado da criação (1 ano por padrão).
@@ -12,50 +13,62 @@
 
 import type { Mailer } from "../mail/mailer.ts";
 import { maskEmail } from "../mail/mailer.ts";
+import { networkKeys } from "../network-key.ts";
+import { createQuota, type Quota } from "../quota.ts";
 import { constantTimeEqual, randomCode, randomToken, sha256Hex } from "./crypto.ts";
+import { mailboxKey } from "./email.ts";
 import type { DocStore } from "./store.ts";
 
 export const CODE_TTL_MS = 10 * 60_000;
-export const MAX_CODE_ATTEMPTS = 5;
+export const MAX_CODE_ATTEMPTS = 3;
 export const DEFAULT_SESSION_TTL_MS = 60 * 24 * 60 * 60_000;
 /** Teto absoluto da sessão, contado da criação, mesmo em uso. */
 export const DEFAULT_SESSION_MAX_MS = 365 * 24 * 60 * 60_000;
-/** Quanto esperar entre dois pedidos de código para o mesmo e-mail. */
+/** Quanto esperar entre dois envios para a mesma caixa, a partir da mesma rede. */
 export const RESEND_WAIT_MS = 60_000;
 
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+
+/** "Rede" é o IPv4 ou a rede IPv6 /64; "rede larga", a IPv6 /48; "caixa", a chave de `mailboxKey`. */
 export interface AuthLimits {
-  /** Janela dos limites abaixo. */
+  /** Janela de `requestsPerNet` e `verifiesPerNet`. */
   windowMs: number;
-  /** Pedidos de código por e-mail na janela. */
-  requestsPerEmail: number;
-  /** Pedidos de código por IP na janela. */
-  requestsPerIp: number;
-  /** Tentativas de código por IP na janela (além das 5 por código). */
-  verifiesPerIp: number;
-  /** Falhas por e-mail na janela (somando todos os códigos) até bloquear o e-mail. */
-  failuresPerEmail: number;
-  /** Duração do primeiro bloqueio por e-mail; cada bloqueio seguinte dobra. */
-  lockMs: number;
-  /** Teto da duração do bloqueio por e-mail. */
-  maxLockMs: number;
-  /** Códigos enviados por hora, somando todos os e-mails. Acima disso, a resposta é a mesma e nada sai. */
+  /** Pedidos de código por rede na janela, contando os recusados. */
+  requestsPerNet: number;
+  /** Tentativas de código por rede na janela (além das 3 por código). */
+  verifiesPerNet: number;
+  /** Envios por rede. */
+  netPerHour: number;
+  netPerDay: number;
+  /** Envios por rede larga (só IPv6), somando as redes dela. */
+  widePerHour: number;
+  widePerDay: number;
+  /** Envios por rede + caixa (além de 1 por minuto). */
+  netMailboxPer15Min: number;
+  netMailboxPerDay: number;
+  /** Envios por caixa, somando todas as redes. */
+  mailboxPerDay: number;
+  /** Envios no total. */
   codesPerHour: number;
+  codesPerDay: number;
 }
 
 export const DEFAULT_AUTH_LIMITS: AuthLimits = {
-  windowMs: 15 * 60_000,
-  requestsPerEmail: 5,
-  requestsPerIp: 10,
-  verifiesPerIp: 30,
-  failuresPerEmail: 5,
-  lockMs: 15 * 60_000,
-  maxLockMs: 4 * 60 * 60_000,
+  windowMs: 15 * MINUTE_MS,
+  requestsPerNet: 10,
+  verifiesPerNet: 30,
+  netPerHour: 6,
+  netPerDay: 20,
+  widePerHour: 12,
+  widePerDay: 40,
+  netMailboxPer15Min: 3,
+  netMailboxPerDay: 5,
+  mailboxPerDay: 10,
   codesPerHour: 30,
+  codesPerDay: 500,
 };
-
-/** Sem falha nova por este tempo, o e-mail esquece o histórico de bloqueios. */
-export const FAILURE_MEMORY_MS = 24 * 60 * 60_000;
-const HOUR_MS = 60 * 60_000;
 
 export interface AuthServiceOptions {
   store: DocStore;
@@ -72,8 +85,12 @@ export interface AuthServiceOptions {
 }
 
 export type RequestCodeResult =
-  | { ok: true }
+  /** `challenge`: vai para o cookie do navegador que pediu; sem ele o código não vale. */
+  | { ok: true; challenge: string }
+  /** Envio de e-mail não configurado. */
   | { ok: false; reason: "unavailable" }
+  /** O total de envios acabou (só com cadastro aberto; com lista, a resposta é `ok`). */
+  | { ok: false; reason: "exhausted" }
   | { ok: false; reason: "limited"; retryAfterS: number };
 
 export type VerifyResult =
@@ -91,22 +108,14 @@ export interface SessionInfo {
 
 export interface AuthService {
   readonly sessionTtlMs: number;
-  requestCode(email: string, ip: string): Promise<RequestCodeResult>;
-  verifyCode(email: string, code: string, ip: string): Promise<VerifyResult>;
+  /** `challenge`: o do cookie deste navegador, se houver; um reenvio para o mesmo e-mail o substitui. */
+  requestCode(email: string, ip: string, challenge?: string): Promise<RequestCodeResult>;
+  verifyCode(email: string, code: string, ip: string, challenge?: string): Promise<VerifyResult>;
   /** Quem é o dono do token, se a sessão vale. Cada chamada estende a validade. */
   authenticate(token: string | undefined): Promise<SessionInfo | null>;
   logout(token: string | undefined): Promise<void>;
   /** Espera as gravações pendentes (testes e desligamento). */
   flush(): Promise<void>;
-}
-
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-/** O e-mail como o servidor o conhece (sem espaços, minúsculas), ou `null` se não parece um e-mail. */
-export function normalizeEmail(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  const email = value.trim().toLowerCase();
-  return email.length <= 254 && EMAIL_RE.test(email) ? email : null;
 }
 
 /** "a@example.com, B@example.com" → ["a@example.com", "b@example.com"]. */
@@ -118,19 +127,11 @@ export function parseAllowedEmails(raw: string | undefined): string[] {
 }
 
 interface PendingCode {
+  email: string;
+  /** Hash do código, ligado ao desafio e ao e-mail. */
   hash: string;
   expiresAt: number;
   attempts: number;
-}
-
-interface FailureRecord {
-  /** Falhas na janela atual. */
-  count: number;
-  windowStart: number;
-  /** Bloqueios já aplicados (cada um dobra o próximo). */
-  locks: number;
-  lockedUntil: number;
-  lastFailureAt: number;
 }
 
 interface SessionRecord {
@@ -140,7 +141,7 @@ interface SessionRecord {
   expiresAt: number;
 }
 
-const SESSIONS_DOC = "sessions";
+export const SESSIONS_DOC = "sessions";
 /** A validade em disco só é regravada depois deste tempo desde a última gravação (em memória vale sempre). */
 const PERSIST_EVERY_MS = 60 * 60_000;
 const MAX_TRACKED = 10_000;
@@ -167,6 +168,37 @@ function createWindowCounter(windowMs: number, now: () => number) {
   };
 }
 
+/** O total de envios numa janela fixa, com uma linha no registro quando acaba e outra com o saldo. */
+function createTotal(unit: string, limit: number, windowMs: number, log: (line: string) => void) {
+  let start = Number.NEGATIVE_INFINITY;
+  let sent = 0;
+  let refused = 0;
+  return {
+    hasRoom(t: number): boolean {
+      if (t - start >= windowMs) {
+        if (refused > 0) log(`login: ${refused} pedido(s) de código ficaram sem envio na última janela (teto de ${limit} por ${unit})`);
+        start = t;
+        sent = 0;
+        refused = 0;
+      }
+      return sent < limit;
+    },
+    take(): void {
+      sent += 1;
+    },
+    refuse(t: number): void {
+      refused += 1;
+      if (refused > 1) return;
+      const minutes = Math.max(1, Math.ceil((start + windowMs - t) / MINUTE_MS));
+      log(`login: teto de ${limit} códigos por ${unit} atingido; nenhum código sai até a janela virar (em ${minutes} min)`);
+    },
+  };
+}
+
+const CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/;
+/** O desafio como veio do cookie, ou "" se não tem o formato de um (e então não corresponde a nada). */
+const cleanChallenge = (value: string | undefined) => (value !== undefined && CHALLENGE_RE.test(value) ? value : "");
+
 export function createAuthService(options: AuthServiceOptions): AuthService {
   const now = options.now ?? Date.now;
   const log = options.log ?? console.warn;
@@ -178,70 +210,32 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
   const allowed = new Set((options.allowedEmails ?? []).map((e) => e.toLowerCase()));
   const isAllowed = (email: string) => allowed.size === 0 || allowed.has(email);
 
+  /** Códigos à espera, por sha256(desafio). A ordem do Map é a ordem de vencimento. */
   const pending = new Map<string, PendingCode>();
-  const lastRequestAt = new Map<string, number>();
-  const requestsByEmail = createWindowCounter(limits.windowMs, now);
-  const requestsByIp = createWindowCounter(limits.windowMs, now);
-  const verifiesByIp = createWindowCounter(limits.windowMs, now);
-  const failures = new Map<string, FailureRecord>();
-  const hourly = { start: Number.NEGATIVE_INFINITY, sent: 0, refused: 0 };
+  const requestsByNet = createWindowCounter(limits.windowMs, now);
+  const verifiesByNet = createWindowCounter(limits.windowMs, now);
+  const quota = (limit: number, windowMs: number) => createQuota({ limit, windowMs, now });
+  const byNet = [quota(limits.netPerHour, HOUR_MS), quota(limits.netPerDay, DAY_MS)];
+  const byWide = [quota(limits.widePerHour, HOUR_MS), quota(limits.widePerDay, DAY_MS)];
+  const byNetMailbox = [
+    quota(1, RESEND_WAIT_MS),
+    quota(limits.netMailboxPer15Min, 15 * MINUTE_MS),
+    quota(limits.netMailboxPerDay, DAY_MS),
+  ];
+  const byMailbox = [quota(limits.mailboxPerDay, DAY_MS)];
+  const totals = [
+    createTotal("hora", limits.codesPerHour, HOUR_MS, log),
+    createTotal("dia", limits.codesPerDay, DAY_MS, log),
+  ];
 
-  /** Em quantos segundos o e-mail sai do bloqueio, ou 0 se não está bloqueado. */
-  function lockedFor(email: string, t: number): number {
-    const f = failures.get(email);
-    return f && f.lockedUntil > t ? Math.max(1, Math.ceil((f.lockedUntil - t) / 1000)) : 0;
+  /** Ainda cabe um envio nos dois totais? Se não, anota a recusa no registro (uma linha por janela). */
+  function totalHasRoom(t: number): boolean {
+    const full = totals.filter((total) => !total.hasRoom(t));
+    for (const total of full) total.refuse(t);
+    return full.length === 0;
   }
 
-  function recordFailure(email: string, t: number): void {
-    let f = failures.get(email);
-    if (f && t - f.lastFailureAt >= FAILURE_MEMORY_MS) f = undefined;
-    if (!f) {
-      if (failures.size >= MAX_TRACKED) {
-        for (const [k, e] of failures) if (t - e.lastFailureAt >= FAILURE_MEMORY_MS) failures.delete(k);
-        if (failures.size >= MAX_TRACKED) failures.delete(failures.keys().next().value as string);
-      }
-      f = { count: 0, windowStart: t, locks: 0, lockedUntil: 0, lastFailureAt: t };
-      failures.set(email, f);
-    }
-    if (t - f.windowStart >= limits.windowMs) {
-      f.count = 0;
-      f.windowStart = t;
-    }
-    f.count += 1;
-    f.lastFailureAt = t;
-    if (f.count >= limits.failuresPerEmail) {
-      const lockMs = Math.min(limits.maxLockMs, limits.lockMs * 2 ** f.locks);
-      f.lockedUntil = t + lockMs;
-      f.locks += 1;
-      f.count = 0;
-      f.windowStart = t;
-      log(`login: ${maskEmail(email)} bloqueado por ${Math.round(lockMs / 60_000)} min depois de ${limits.failuresPerEmail} códigos errados`);
-    }
-  }
-
-  /** Conta mais um envio no teto global por hora; `false` quando o teto já foi atingido. */
-  function takeHourlySlot(email: string, t: number): boolean {
-    if (t - hourly.start >= HOUR_MS) {
-      if (hourly.refused > 0) {
-        log(`login: ${hourly.refused} pedido(s) de código ficaram sem envio na última janela de 1 hora (teto de ${limits.codesPerHour}/hora)`);
-      }
-      hourly.start = t;
-      hourly.sent = 0;
-      hourly.refused = 0;
-    }
-    if (hourly.sent < limits.codesPerHour) {
-      hourly.sent += 1;
-      return true;
-    }
-    hourly.refused += 1;
-    if (hourly.refused === 1) {
-      const minutes = Math.max(1, Math.ceil((hourly.start + HOUR_MS - t) / 60_000));
-      log(`login: teto de ${limits.codesPerHour} códigos por hora atingido; o pedido para ${maskEmail(email)} não envia e-mail (volta em ${minutes} min)`);
-    }
-    return false;
-  }
-
-  const codeHash = (email: string, code: string) => sha256Hex(`busu-code:${email}:${code}`);
+  const codeHash = (challenge: string, email: string, code: string) => sha256Hex(`busu-code:${challenge}:${email}:${code}`);
 
   /* ---------- sessões: em memória, espelhadas num documento ---------- */
 
@@ -289,56 +283,74 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
   return {
     sessionTtlMs,
 
-    async requestCode(email, ip) {
+    async requestCode(email, ip, previous) {
       // o mesmo para qualquer e-mail, antes de olhar a lista: a resposta não diz quem pode entrar
       if (!options.mailer) return { ok: false, reason: "unavailable" };
-      const t = now();
-      const byIp = requestsByIp.hit(ip, limits.requestsPerIp);
-      if (byIp) return { ok: false, reason: "limited", retryAfterS: byIp };
-      const last = lastRequestAt.get(email);
-      if (last !== undefined && t - last < RESEND_WAIT_MS) {
-        return { ok: false, reason: "limited", retryAfterS: Math.max(1, Math.ceil((last + RESEND_WAIT_MS - t) / 1000)) };
-      }
-      const byEmail = requestsByEmail.hit(email, limits.requestsPerEmail);
-      if (byEmail) return { ok: false, reason: "limited", retryAfterS: byEmail };
-      if (lastRequestAt.size >= MAX_TRACKED) {
-        for (const [k, at] of lastRequestAt) if (t - at >= RESEND_WAIT_MS) lastRequestAt.delete(k);
-      }
-      lastRequestAt.set(email, t);
+      const { net, wide } = networkKeys(ip);
+      const tooMany = requestsByNet.hit(net, limits.requestsPerNet);
+      if (tooMany) return { ok: false, reason: "limited", retryAfterS: tooMany };
 
-      if (isAllowed(email) && takeHourlySlot(email, t)) {
-        const code = randomCode();
-        if (pending.size >= MAX_TRACKED) {
-          for (const [k, p] of pending) if (p.expiresAt <= t) pending.delete(k);
-        }
-        pending.set(email, { hash: await codeHash(email, code), expiresAt: t + CODE_TTL_MS, attempts: 0 });
+      // tudo o que precisa de `await` vem antes; e é feito igual para quem está e quem não está na lista
+      const mailbox = mailboxKey(email);
+      const code = randomCode();
+      const challenge = randomToken();
+      const [id, hash, previousId] = await Promise.all([
+        sha256Hex(challenge),
+        codeHash(challenge, email, code),
+        sha256Hex(cleanChallenge(previous)),
+      ]);
+
+      // daqui em diante, conferir e gastar sem `await` no meio: pedidos em paralelo não passam dos limites
+      const t = now();
+      const open = allowed.size === 0;
+      if (open && !totalHasRoom(t)) return { ok: false, reason: "exhausted" };
+      for (const [key, entry] of pending) {
+        if (entry.expiresAt > t) break;
+        pending.delete(key);
+      }
+      const oldest = pending.size >= MAX_TRACKED ? pending.values().next().value : undefined;
+      const spend: [Quota, string][] = [
+        ...byNet.map((q): [Quota, string] => [q, net]),
+        ...(wide === null ? [] : byWide.map((q): [Quota, string] => [q, wide])),
+        ...byNetMailbox.map((q): [Quota, string] => [q, `${net} ${mailbox}`]),
+        ...byMailbox.map((q): [Quota, string] => [q, mailbox]),
+      ];
+      const wait = Math.max(oldest ? Math.ceil((oldest.expiresAt - t) / 1000) : 0, ...spend.map(([q, key]) => q.wait(key)));
+      if (wait > 0) return { ok: false, reason: "limited", retryAfterS: wait };
+      for (const [q, key] of spend) q.take(key);
+
+      // reenvio neste navegador para o mesmo e-mail: só o código dele deixa de valer
+      if (pending.get(previousId)?.email === email) pending.delete(previousId);
+      // Com lista: quem está fora dela (ou quando o total acabou) recebe um desafio igual que não abre nada.
+      // Ele não é guardado: um desafio sem entrada responde o mesmo que um código errado.
+      if (open || (isAllowed(email) && totalHasRoom(t))) {
+        for (const total of totals) total.take();
+        pending.set(id, { email, hash, expiresAt: t + CODE_TTL_MS, attempts: 0 });
         // sem esperar o envio: o tempo de resposta também não diz se o e-mail está na lista
         void options.mailer.sendLoginCode(email, code).catch((error: unknown) => {
           log(`e-mail de login: falhou para ${maskEmail(email)} (${error instanceof Error ? error.message : String(error)})`);
         });
       }
-      return { ok: true };
+      return { ok: true, challenge };
     },
 
-    async verifyCode(email, code, ip) {
-      const byIp = verifiesByIp.hit(ip, limits.verifiesPerIp);
-      if (byIp) return { ok: false, reason: "limited", retryAfterS: byIp };
+    async verifyCode(email, code, ip, rawChallenge) {
+      const tooMany = verifiesByNet.hit(networkKeys(ip).net, limits.verifiesPerNet);
+      if (tooMany) return { ok: false, reason: "limited", retryAfterS: tooMany };
+      const challenge = cleanChallenge(rawChallenge);
+      // os hashes são calculados e comparados mesmo sem código à espera, para o tempo não variar
+      const [id, given] = await Promise.all([sha256Hex(challenge), codeHash(challenge, email, code)]);
+
+      // ler, conferir, contar e apagar sem `await` no meio: em paralelo, só 3 palpites e só 1 acerto
       const t = now();
-      // bloqueado não confere nada: vale para qualquer e-mail, esteja na lista ou não
-      const locked = lockedFor(email, t);
-      if (locked) return { ok: false, reason: "limited", retryAfterS: locked };
-      const entry = pending.get(email);
-      // o hash é calculado e comparado mesmo sem código pendente, para o tempo não variar
-      const given = await codeHash(email, code);
-      const usable = entry !== undefined && entry.expiresAt > t && entry.attempts < MAX_CODE_ATTEMPTS;
-      if (entry) entry.attempts += 1;
-      const matches = constantTimeEqual(given, entry?.hash ?? "0".repeat(64));
-      if (entry && (!usable || entry.attempts >= MAX_CODE_ATTEMPTS || matches)) pending.delete(email);
-      if (!usable || !matches) {
-        recordFailure(email, t);
-        return { ok: false, reason: "invalid" };
-      }
-      failures.delete(email);
+      const entry = pending.get(id);
+      const mine = entry !== undefined && entry.email === email; // outro e-mail não gasta tentativa
+      const matches = constantTimeEqual(given, mine ? entry.hash : "0".repeat(64));
+      if (!mine) return { ok: false, reason: "invalid" };
+      const usable = entry.expiresAt > t;
+      entry.attempts += 1;
+      if (!usable || matches || entry.attempts >= MAX_CODE_ATTEMPTS) pending.delete(id);
+      if (!usable || !matches) return { ok: false, reason: "invalid" };
 
       await load();
       const token = randomToken();

@@ -9,7 +9,8 @@
  * Quem responde é o OpenStreetMap, pelo Photon (photon.komoot.io). O servidor manda para lá só o
  * texto digitado, e guarda a resposta por alguns minutos. Erros:
  * - 400: pedido malfeito (`error` diz o quê);
- * - 502: o serviço de endereços falhou; 504: demorou demais; 503: o servidor subiu sem ele.
+ * - 502: o serviço de endereços falhou; 504: demorou demais; 503: serviço ocupado, ou o servidor
+ *   subiu sem ele; 429: pedidos demais da mesma conta.
  */
 
 import type { GeocodeKind } from "../source/photon/contract.ts";

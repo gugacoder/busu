@@ -11,6 +11,8 @@
  *   Com `fromStops`, os candidatos de embarque são exatamente esses pontos, e `from`
  *   (se vier) só serve para medir a distância de cada um até a origem.
  *   Erro de entrada: 400 com `{ "error": "<mensagem em português>" }`.
+ *   Ocupado (com `Retry-After`): 429 se a conta pediu demais; 503 se a fonte está sem vaga e não
+ *   há nada guardado para mostrar.
  *
  * Convenções
  *   - instantes: ISO 8601 em UTC de verdade (`at`, `generatedAt`, `gpsAt`);

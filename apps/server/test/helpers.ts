@@ -61,3 +61,11 @@ export function createFixtureFetch(files: Record<string, string>) {
     return jsonResponse(readFixture(file));
   });
 }
+
+/** Os cookies que uma resposta manda guardar, como "nome=valor" (sem os apagados). */
+export function cookiesOf(res: Response): string[] {
+  return res.headers
+    .getSetCookie()
+    .map((header) => header.split(";")[0]!)
+    .filter((pair) => !pair.endsWith("="));
+}

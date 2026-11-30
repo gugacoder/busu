@@ -30,3 +30,6 @@ export const UPSTREAM_LIMIT = 30;
 
 /** Quantas buscas diferentes o cache em memória guarda. */
 export const MAX_CACHE_ENTRIES = 300;
+
+/** Prazo total de uma busca, com a espera por vaga. Menor que os 10 s em que o app desiste. */
+export const DEFAULT_DEADLINE_MS = 9_000;

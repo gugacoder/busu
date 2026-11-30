@@ -6,6 +6,7 @@ import {
   MOBILIBUS_USER_AGENT,
 } from "./config.ts";
 import { MobilibusError } from "./errors.ts";
+import { createCallQueue } from "../call-queue.ts";
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -16,6 +17,8 @@ export interface MobilibusHttpOptions {
   /** Pausa mínima entre o fim de uma chamada e o início da seguinte. */
   minPauseMs?: number;
   timeoutMs?: number;
+  /** Teto de chamadas pendentes, contando a que está em execução (padrão 10). */
+  maxPending?: number;
   /** Injetável para os testes não tocarem a rede. */
   fetch?: FetchLike;
   /** Relógio e espera injetáveis (testes). */
@@ -24,8 +27,11 @@ export interface MobilibusHttpOptions {
 }
 
 export interface MobilibusHttp {
-  /** GET de um endpoint do projeto fixo, na fila (uma chamada por vez). */
-  get(endpoint: string, params?: Record<string, string | number>): Promise<unknown>;
+  /**
+   * GET de um endpoint do projeto fixo, na fila (uma chamada por vez). Sem vaga, ou com `signal`
+   * abortado antes de a chamada começar, lança `SourceBusyError`.
+   */
+  get(endpoint: string, params?: Record<string, string | number>, signal?: AbortSignal): Promise<unknown>;
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -40,24 +46,12 @@ export function createMobilibusHttp(options: MobilibusHttpOptions = {}): Mobilib
   const now = options.now ?? (() => Date.now());
   const sleep = options.sleep ?? defaultSleep;
 
-  let tail: Promise<unknown> = Promise.resolve();
-  let lastFinishedAt: number | undefined;
-
-  function enqueue<T>(task: () => Promise<T>): Promise<T> {
-    const run = tail.then(async () => {
-      if (lastFinishedAt !== undefined) {
-        const wait = lastFinishedAt + minPauseMs - now();
-        if (wait > 0) await sleep(wait);
-      }
-      try {
-        return await task();
-      } finally {
-        lastFinishedAt = now();
-      }
-    });
-    tail = run.catch(() => undefined);
-    return run;
-  }
+  const queue = createCallQueue({
+    minPauseMs,
+    now,
+    sleep,
+    ...(options.maxPending !== undefined ? { maxPending: options.maxPending } : {}),
+  });
 
   function buildUrl(endpoint: string, params: Record<string, string | number>): string {
     const query = new URLSearchParams({ project_id: String(projectId) });
@@ -110,9 +104,9 @@ export function createMobilibusHttp(options: MobilibusHttpOptions = {}): Mobilib
   }
 
   return {
-    get(endpoint, params = {}) {
+    get(endpoint, params = {}, signal) {
       const url = buildUrl(endpoint, params);
-      return enqueue(() => request(endpoint, url));
+      return queue.run(() => request(endpoint, url), signal);
     },
   };
 }

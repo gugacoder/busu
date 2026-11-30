@@ -10,7 +10,7 @@ import { bodyLimit } from "hono/body-limit";
 /** Login (`/api/auth/*`): um e-mail e um código cabem com folga. */
 export const AUTH_BODY_LIMIT = 4 * 1024;
 /** Dados da conta (`PUT /api/account`): trajetos, lugares e tema. */
-export const ACCOUNT_BODY_LIMIT = 512 * 1024;
+export const ACCOUNT_BODY_LIMIT = 128 * 1024;
 /**
  * Qualquer outra rota `/api/*` (todas são GET hoje). Uma rota nova que receba corpo maior que 1 KB
  * responde 413 sem aviso: dê a ela um teto próprio aqui.

@@ -1,8 +1,10 @@
-import type { Cached, CachedLoader } from "../../cache/cached-loader.ts";
+import type { Cached, CachedLoader, LoadContext } from "../../cache/cached-loader.ts";
 import type { MobilibusRawApi } from "./api.ts";
 import { DEFAULT_LONG_TTL_MS, DEFAULT_SHORT_TTL_MS } from "./config.ts";
 import type { Route, RouteTimetable, StopDepartures, Trip } from "./contract.ts";
 import { mapDepartures, mapRoutes, mapTimetable, mapTripDetails } from "./mappers.ts";
+
+export const DEPARTURES_KEY_PREFIX = "departures-";
 
 export interface MobilibusSourceOptions {
   api: MobilibusRawApi;
@@ -18,11 +20,11 @@ export interface MobilibusSourceOptions {
  * conhecer da Mobilibus: cache, fila e conversão ficam por trás.
  */
 export interface MobilibusSource {
-  routes(): Promise<Cached<Route[]>>;
+  routes(context?: LoadContext): Promise<Cached<Route[]>>;
   /** `data` é `null` quando a base não conhece o id (use o `id` de `routes`, não o número). */
-  timetable(routeId: number): Promise<Cached<RouteTimetable | null>>;
-  tripDetails(tripId: number): Promise<Cached<Trip>>;
-  departures(stopId: number): Promise<Cached<StopDepartures>>;
+  timetable(routeId: number, context?: LoadContext): Promise<Cached<RouteTimetable | null>>;
+  tripDetails(tripId: number, context?: LoadContext): Promise<Cached<Trip>>;
+  departures(stopId: number, context?: LoadContext): Promise<Cached<StopDepartures>>;
 }
 
 export function createMobilibusSource(options: MobilibusSourceOptions): MobilibusSource {
@@ -31,18 +33,27 @@ export function createMobilibusSource(options: MobilibusSourceOptions): Mobilibu
   const shortTtl = options.shortTtlMs ?? DEFAULT_SHORT_TTL_MS;
 
   return {
-    routes: () => cache.load("routes", longTtl, async () => mapRoutes(await api.routes())),
-    timetable: (routeId) =>
-      cache.load(`timetable-${routeId}`, longTtl, async () =>
-        mapTimetable(await api.timetable(routeId)),
+    routes: (context) => cache.load("routes", longTtl, async (signal) => mapRoutes(await api.routes(signal)), context),
+    timetable: (routeId, context) =>
+      cache.load(
+        `timetable-${routeId}`,
+        longTtl,
+        async (signal) => mapTimetable(await api.timetable(routeId, signal)),
+        context,
       ),
-    tripDetails: (tripId) =>
-      cache.load(`trip-details-${tripId}`, longTtl, async () =>
-        mapTripDetails(await api.tripDetails(tripId), tripId),
+    tripDetails: (tripId, context) =>
+      cache.load(
+        `trip-details-${tripId}`,
+        longTtl,
+        async (signal) => mapTripDetails(await api.tripDetails(tripId, signal), tripId),
+        context,
       ),
-    departures: (stopId) =>
-      cache.load(`departures-${stopId}`, shortTtl, async () =>
-        mapDepartures(await api.departures(stopId)),
+    departures: (stopId, context) =>
+      cache.load(
+        `${DEPARTURES_KEY_PREFIX}${stopId}`,
+        shortTtl,
+        async (signal) => mapDepartures(await api.departures(stopId, signal)),
+        context,
       ),
   };
 }

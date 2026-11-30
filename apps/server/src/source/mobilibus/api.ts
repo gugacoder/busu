@@ -11,21 +11,21 @@ import type {
  * o resto do app passa por `createMobilibusSource`.
  */
 export interface MobilibusRawApi {
-  routes(): Promise<RawRoute[]>;
+  routes(signal?: AbortSignal): Promise<RawRoute[]>;
   /** `routeId` é o id interno (de `routes`), não o número da linha. */
-  timetable(routeId: number): Promise<RawTimetableRoute[]>;
-  tripDetails(tripId: number): Promise<RawTripDetails>;
-  departures(stopId: number): Promise<RawDeparturesResponse>;
+  timetable(routeId: number, signal?: AbortSignal): Promise<RawTimetableRoute[]>;
+  tripDetails(tripId: number, signal?: AbortSignal): Promise<RawTripDetails>;
+  departures(stopId: number, signal?: AbortSignal): Promise<RawDeparturesResponse>;
 }
 
 export function createMobilibusRawApi(http: MobilibusHttp): MobilibusRawApi {
   return {
-    routes: () => http.get("routes") as Promise<RawRoute[]>,
-    timetable: (routeId) =>
-      http.get("timetable", { route_id: routeId }) as Promise<RawTimetableRoute[]>,
-    tripDetails: (tripId) =>
-      http.get("trip-details", { trip_id: tripId }) as Promise<RawTripDetails>,
-    departures: (stopId) =>
-      http.get("departures", { stop_id: stopId }) as Promise<RawDeparturesResponse>,
+    routes: (signal) => http.get("routes", {}, signal) as Promise<RawRoute[]>,
+    timetable: (routeId, signal) =>
+      http.get("timetable", { route_id: routeId }, signal) as Promise<RawTimetableRoute[]>,
+    tripDetails: (tripId, signal) =>
+      http.get("trip-details", { trip_id: tripId }, signal) as Promise<RawTripDetails>,
+    departures: (stopId, signal) =>
+      http.get("departures", { stop_id: stopId }, signal) as Promise<RawDeparturesResponse>,
   };
 }

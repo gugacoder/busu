@@ -3,6 +3,7 @@
 import type { Hono } from "hono";
 import { DEFAULT_FROM_RADIUS_M, DEFAULT_TO_RADIUS_M, type JourneyQuery } from "./compute.ts";
 import type { JourneyErrorResponse } from "./contract.ts";
+import { isSourceBusy } from "../source/busy.ts";
 import type { LatLng } from "./geo.ts";
 import type { JourneyService } from "./service.ts";
 
@@ -87,8 +88,12 @@ export function registerJourneyRoute(app: Hono, service: JourneyService | undefi
       return c.json<JourneyErrorResponse>({ error: "O cálculo de trajetos não está disponível." }, 503);
     }
     try {
-      return c.json(await service.plan(parsed.query));
-    } catch {
+      return c.json(await service.plan(parsed.query, c.get("accountEmail") as string | undefined));
+    } catch (error) {
+      if (isSourceBusy(error)) {
+        c.header("Retry-After", "10");
+        return c.json<JourneyErrorResponse>({ error: "Os horários estão ocupados agora. Tente de novo em instantes." }, 503);
+      }
       return c.json<JourneyErrorResponse>(
         { error: "Não foi possível calcular o trajeto agora. Tente de novo em instantes." },
         502,

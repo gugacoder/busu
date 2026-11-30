@@ -3,8 +3,19 @@
 export interface DocStore {
   /** `undefined` quando o documento não existe (ou está estragado). */
   read(name: string): Promise<unknown>;
-  /** Grava o documento inteiro; quem implementa garante que uma queda no meio não deixa arquivo pela metade. */
+  /**
+   * Grava o documento inteiro; quem implementa garante que uma queda no meio não deixa arquivo pela metade.
+   * Pode lançar `StorageFullError`.
+   */
   write(name: string, value: unknown): Promise<void>;
+}
+
+/** Guardar isto passaria do espaço reservado aos dados. O que já estava guardado continua como estava. */
+export class StorageFullError extends Error {
+  constructor() {
+    super("o espaço reservado aos dados acabou");
+    this.name = "StorageFullError";
+  }
 }
 
 /** Em memória: testes, e servidor sem disco. */
