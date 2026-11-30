@@ -1,7 +1,7 @@
 /*
   Tela de entrada: e-mail, depois o código de 6 números que chega por e-mail. Sem senha.
-  O servidor responde igual para qualquer e-mail (não diz quem pode entrar); por isso o texto
-  fala "se este e-mail puder entrar".
+  O código só vale no navegador que o pediu (um cookie que o JavaScript não lê). Um pedido recusado
+  (429, 503) não mexe no código anterior: quem já tem um entra por "Já tenho um código".
 */
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button } from "../components/controls.tsx";
@@ -10,6 +10,15 @@ import { requestLoginCode, verifyLoginCode } from "./session.ts";
 /** O mesmo intervalo que o servidor exige entre dois pedidos para o mesmo e-mail. */
 export const RESEND_WAIT_S = 60;
 export const CODE_LENGTH = 6;
+
+/** "em 45 s", "em 12 min", "em 3 h": quanto falta para poder pedir outro código. */
+export function waitText(seconds: number): string {
+  if (seconds < 120) return `em ${seconds} s`;
+  const minutes = Math.ceil(seconds / 60);
+  return minutes < 120 ? `em ${minutes} min` : `em ${Math.ceil(minutes / 60)} h`;
+}
+
+const isEmail = (text: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text);
 
 const onlyDigits = (text: string) => text.replace(/\D/g, "").slice(0, CODE_LENGTH);
 
@@ -20,13 +29,17 @@ export function LoginScreen({ expired = false, onSignedIn }: { expired?: boolean
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  /** Para quem foi o último código, e a partir de quando dá para pedir outro (relógio do aparelho, ms). */
-  const [sent, setSent] = useState<{ to: string; resendAt: number } | null>(null);
+  /** De que e-mail é o código do passo 2. */
+  const [codeEmail, setCodeEmail] = useState("");
+  /** O último pedido ACEITO: só ele quer dizer que um código foi pedido. */
+  const [sent, setSent] = useState<{ to: string; at: number } | null>(null);
+  /** Até quando esperar para pedir outro, depois de um pedido aceito ou recusado (relógio do aparelho, ms). */
+  const [wait, setWait] = useState<{ to: string; until: number } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const emailInput = useRef<HTMLInputElement>(null);
   const codeInput = useRef<HTMLInputElement>(null);
 
-  const waitS = sent ? Math.max(0, Math.ceil((sent.resendAt - now) / 1000)) : 0;
+  const waitS = wait && wait.to === codeEmail ? Math.max(0, Math.ceil((wait.until - now) / 1000)) : 0;
 
   // o relógio da espera do "reenviar" só anda enquanto há espera
   useEffect(() => {
@@ -48,36 +61,56 @@ export function LoginScreen({ expired = false, onSignedIn }: { expired?: boolean
     const t = Date.now();
     setNow(t);
     if (res.ok) {
-      setSent({ to, resendAt: t + RESEND_WAIT_S * 1000 });
+      setSent({ to, at: t });
+      setWait({ to, until: t + RESEND_WAIT_S * 1000 });
+      setCodeEmail(to);
       setCode("");
       setStep("code");
-      if (again) setNotice("Enviamos um código novo. O anterior não vale mais.");
+      if (again) setNotice("Pedimos um código novo. O anterior não vale mais.");
       return;
     }
-    if (res.reason === "limited" && res.retryAfterS !== undefined) setSent({ to, resendAt: t + res.retryAfterS * 1000 });
+    if (res.reason === "limited" && res.retryAfterS !== undefined) {
+      setWait({ to, until: t + res.retryAfterS * 1000 });
+      setError(`Muitos pedidos de código. Tente de novo ${waitText(res.retryAfterS)}.`);
+      return;
+    }
     setError(res.message);
+  }
+
+  /** O e-mail digitado, ou `null` (e o aviso na tela) se não parece um e-mail. */
+  function typedEmail(): string | null {
+    const to = email.trim().toLowerCase();
+    if (isEmail(to)) return to;
+    setError("Digite um e-mail válido, como nome@example.com.");
+    return null;
   }
 
   function submitEmail(e: Event) {
     e.preventDefault();
     if (busy) return;
-    const to = email.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
-      setError("Digite um e-mail válido, como nome@example.com.");
-      return;
-    }
-    // voltou para corrigir e manteve o e-mail: o código que já foi enviado continua valendo
-    if (sent && sent.to === to && Date.now() < sent.resendAt) {
-      setError(null);
-      setStep("code");
+    const to = typedEmail();
+    if (to === null) return;
+    // voltou para corrigir e manteve o e-mail: o código que acabou de ser pedido continua valendo
+    if (sent && sent.to === to && Date.now() - sent.at < RESEND_WAIT_S * 1000) {
+      openCodeStep(to);
       return;
     }
     void sendCode(to, false);
   }
 
+  /** Vai para o passo do código sem pedir outro: o que já chegou continua valendo. */
+  function openCodeStep(to: string) {
+    setError(null);
+    setNotice(null);
+    setCode("");
+    setNow(Date.now());
+    setCodeEmail(to);
+    setStep("code");
+  }
+
   const verifying = useRef(false);
   async function submitCode(value: string) {
-    if (busy || verifying.current || !sent) return;
+    if (busy || verifying.current) return;
     if (value.length !== CODE_LENGTH) {
       setError(`Digite os ${CODE_LENGTH} números do código.`);
       return;
@@ -86,7 +119,7 @@ export function LoginScreen({ expired = false, onSignedIn }: { expired?: boolean
     setBusy(true);
     setError(null);
     setNotice(null);
-    const res = await verifyLoginCode(sent.to, value);
+    const res = await verifyLoginCode(codeEmail, value);
     verifying.current = false;
     if (res.ok) {
       await onSignedIn(res.data.email);
@@ -141,6 +174,15 @@ export function LoginScreen({ expired = false, onSignedIn }: { expired?: boolean
             <Button type="submit" variant="primary" disabled={busy}>
               {busy ? "Enviando…" : "Enviar código"}
             </Button>
+            <Button
+              disabled={busy}
+              onClick={() => {
+                const to = typedEmail();
+                if (to !== null) openCodeStep(to);
+              }}
+            >
+              Já tenho um código
+            </Button>
           </form>
         ) : (
           <form
@@ -153,7 +195,7 @@ export function LoginScreen({ expired = false, onSignedIn }: { expired?: boolean
           >
             <h1>Digite o código</h1>
             <p class="login-lead">
-              Se <b>{sent?.to}</b> puder entrar, o código de 6 números chega nesse e-mail em instantes. Ele vale por 10 minutos.
+              Use o código de 6 números enviado para <b>{codeEmail}</b>. Ele vale por 10 minutos, só neste navegador.
             </p>
             <label class="login-field">
               <span>Código</span>
@@ -190,7 +232,7 @@ export function LoginScreen({ expired = false, onSignedIn }: { expired?: boolean
               {busy ? "Conferindo…" : "Entrar"}
             </Button>
             <div class="login-more">
-              <Button disabled={busy || waitS > 0} onClick={() => sent && void sendCode(sent.to, true)} {...(waitS > 0 ? { hint: `em ${waitS} s` } : {})}>
+              <Button disabled={busy || waitS > 0} onClick={() => void sendCode(codeEmail, true)} {...(waitS > 0 ? { hint: waitText(waitS) } : {})}>
                 Reenviar código
               </Button>
               <Button

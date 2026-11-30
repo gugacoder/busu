@@ -956,6 +956,53 @@ describe("quando buscar", () => {
     reply = () => sampleReal(Date.now());
   });
 
+  it("40 trajetos: 5 por vez, 30 por minuto, e todos são buscados; parar descarta a espera", async () => {
+    const many = Array.from({ length: 40 }, (_, i) => ({ ...SAMPLE_JOURNEYS[0]!, id: `j${i}` }));
+    let active = 0;
+    let max = 0;
+    const startedAt: number[] = [];
+    const c = createJourneysController(
+      many,
+      {
+        fetch: async () => {
+          startedAt.push(Date.now());
+          max = Math.max(max, ++active);
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          active--;
+          return { ok: true, data: sampleReal(Date.now()) };
+        },
+        now: () => Date.now(),
+        isVisible: () => true,
+        isOnline: () => true,
+      },
+      { persist: false },
+    );
+    c.start();
+    await tick(59_000);
+    expect(startedAt).toHaveLength(30);
+    expect(max).toBe(5);
+    await tick(180_000);
+    expect(many.every((j) => c.store.get()[j.id]!.data !== null)).toBe(true);
+    for (const t of startedAt) expect(startedAt.filter((x) => x >= t && x < t + 60_000).length).toBeLessThanOrEqual(30);
+    c.stop();
+    const before = startedAt.length;
+    await tick(120_000);
+    expect(startedAt).toHaveLength(before);
+    expect(Object.values(c.store.get()).some((s) => s.loading)).toBe(false);
+  });
+
+  it("servidor ocupado (429 ou 503): a falha diz isso, com a mensagem dele", async () => {
+    for (const status of [429, 503]) {
+      const fetchImpl = async () => new Response(JSON.stringify({ error: "Os horários estão ocupados agora." }), { status });
+      expect(await fetchJourney({ to: { lat: 1, lng: 2 } }, { fetchImpl })).toEqual({
+        ok: false,
+        reason: "busy",
+        status,
+        message: "Os horários estão ocupados agora.",
+      });
+    }
+  });
+
   it("sozinho, a cada 30 s", async () => {
     const c = controller();
     c.start();

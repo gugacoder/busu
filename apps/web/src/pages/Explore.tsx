@@ -49,6 +49,7 @@ export const HERE_NAME = "Onde estou";
 
 function failureText(f: JourneyFailure): { title: string; text: string } {
   if (f.reason === "request") return { title: "O servidor do app recusou esta busca.", text: f.message ?? "" };
+  if (f.reason === "busy") return { title: f.message ?? "O servidor do app está ocupado.", text: "" };
   if (f.reason === "timeout") {
     return { title: "O servidor do app demorou demais para responder.", text: "A primeira busca num lugar movimentado demora; tente de novo." };
   }

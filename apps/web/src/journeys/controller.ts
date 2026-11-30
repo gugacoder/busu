@@ -1,6 +1,8 @@
 /*
   Quem busca os trajetos e quando.
   - sozinho, a cada 30 s, e só com a tela visível e com rede;
+  - com muitos trajetos, no máximo 5 pedidos ao mesmo tempo e 30 por minuto; o resto espera a vez
+    (o servidor aceita 10 ao mesmo tempo e 60 por minuto por conta: cabem dois aparelhos);
   - nunca mais de um pedido por trajeto a cada 20 s (nem pelo botão);
   - resultado incompleto: tenta de novo assim que os 20 s permitem;
   - o último resultado de cada trajeto fica guardado no aparelho e é o que aparece sem rede.
@@ -20,6 +22,8 @@ import { DEFAULT_ORIGIN_RADIUS_M, type SavedJourney } from "./saved.ts";
 
 export const AUTO_REFRESH_MS = 30_000;
 export const MIN_INTERVAL_MS = 20_000;
+export const MAX_PARALLEL = 5;
+export const MAX_PER_MINUTE = 30;
 
 export interface JourneyState {
   data: JourneyResponse | null;
@@ -112,6 +116,29 @@ export function createJourneysController(
   let timer: ReturnType<typeof setTimeout> | null = null;
   let running = false;
 
+  /** Trajetos à espera da vez de buscar (já marcados como `loading`). */
+  let waiting: SavedJourney[] = [];
+  let active = 0;
+  /** Quando saíram os pedidos do último minuto. */
+  let starts: number[] = [];
+  let pumpTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function pump(): void {
+    const now = deps.now();
+    starts = starts.filter((at) => now - at < 60_000);
+    while (waiting.length > 0 && active < MAX_PARALLEL && starts.length < MAX_PER_MINUTE) {
+      starts.push(now);
+      startFetch(waiting.shift()!);
+    }
+    // parou pelo limite por minuto: volta quando o pedido mais antigo sair da conta
+    if (waiting.length > 0 && active < MAX_PARALLEL && pumpTimer === null) {
+      pumpTimer = setTimeout(() => {
+        pumpTimer = null;
+        pump();
+      }, starts[0]! + 60_000 - now);
+    }
+  }
+
   const patch = (id: string, change: Partial<JourneyState>) => {
     const all = store.get();
     store.set({ ...all, [id]: { ...(all[id] ?? EMPTY_STATE), ...change } });
@@ -130,7 +157,15 @@ export function createJourneysController(
     if (state.lastAttemptAt !== null && now - state.lastAttemptAt < minimum) return false;
     const retries = byHand ? 0 : retrying ? state.incompleteRetries + 1 : state.incompleteRetries;
     patch(journey.id, { loading: true, lastAttemptAt: now, incompleteRetries: retries });
+    waiting.push(journey);
+    return true;
+  }
+
+  function startFetch(journey: SavedJourney): void {
+    active++;
+    patch(journey.id, { lastAttemptAt: deps.now() });
     void deps.fetch(toRequest(journey)).then((result) => {
+      active--;
       if (result.ok) {
         const receivedAt = deps.now();
         if (persist) saveLastResult(journey.id, result.data, receivedAt);
@@ -145,15 +180,16 @@ export function createJourneysController(
       } else {
         patch(journey.id, { loading: false, failure: result });
       }
+      pump();
       if (running) schedule();
     });
-    return true;
   }
 
   function refreshAll(byHand: boolean): number {
     if (!deps.isOnline()) return 0;
     let sent = 0;
     for (const j of journeys) if (fetchOne(j, byHand)) sent++;
+    pump();
     return sent;
   }
   const refresh = () => refreshAll(true);
@@ -218,6 +254,10 @@ export function createJourneysController(
       running = false;
       if (timer !== null) clearTimeout(timer);
       timer = null;
+      if (pumpTimer !== null) clearTimeout(pumpTimer);
+      pumpTimer = null;
+      for (const j of waiting) patch(j.id, { loading: false, lastAttemptAt: null });
+      waiting = [];
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("online", onOnline);
     },

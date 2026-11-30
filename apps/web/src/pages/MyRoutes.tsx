@@ -134,9 +134,10 @@ function failureText(f: JourneyFailure): { title: string; text: string } {
   if (f.reason === "request") {
     return { title: "O servidor do app recusou este trajeto.", text: f.message ?? "O pedido saiu errado." };
   }
+  if (f.reason === "busy") return { title: f.message ?? "O servidor do app está ocupado.", text: "" };
   if (f.reason === "timeout") return { title: "O servidor do app demorou demais para responder.", text: "" };
   if (f.reason === "server") {
-    const gateway = f.status === 502 || f.status === 503 || f.status === 504;
+    const gateway = f.status === 502 || f.status === 504;
     return {
       title: "O servidor do app respondeu com erro.",
       text: gateway ? "Pode ser que ele não tenha conseguido falar com a base da cidade." : "",

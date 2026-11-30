@@ -5,6 +5,7 @@ import { ACCOUNT_META_KEY, readAccountMeta, stopAccountSync } from "../src/accou
 import { getJson } from "../src/api/places.ts";
 import { App } from "../src/app.tsx";
 import { AuthGate } from "../src/auth/Gate.tsx";
+import { waitText } from "../src/auth/Login.tsx";
 import { sessionStore } from "../src/auth/session.ts";
 import { readJourneys, type SavedJourney, saveJourneys } from "../src/journeys/saved.ts";
 import { readSavedPlaces, savePlace } from "../src/places/saved-places.ts";
@@ -196,6 +197,53 @@ describe("tela de entrada", () => {
     server.requestStatus = 429;
     fireEvent.click(screen.getByRole("button", { name: "Enviar código" }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/Muitos pedidos/));
+  });
+
+  it("depois de 429 ou 503, tocar de novo não finge que o código saiu; \"Já tenho um código\" não pede outro", async () => {
+    const server = fakeAccountServer();
+    render(
+      <AuthGate>
+        <App />
+      </AuthGate>,
+    );
+    fireEvent.input(await screen.findByLabelText("E-mail"), { target: { value: EMAIL } });
+    let asked = 0;
+    for (const status of [429, 503]) {
+      server.requestStatus = status;
+      for (let i = 0; i < 2; i++) {
+        fireEvent.click(screen.getByRole("button", { name: "Enviar código" }));
+        await settle();
+        expect(server.count("POST /api/auth/request")).toBe(++asked);
+        expect(screen.getByRole("heading", { name: "Entrar" })).toBeTruthy();
+        expect(screen.getByRole("alert").textContent).toMatch(status === 429 ? /Muitos pedidos.*em 30 s/ : /indisponível/);
+      }
+    }
+    // outro e-mail: a espera de 30 s do 429 é só do primeiro
+    fireEvent.input(emailBox(), { target: { value: "outra@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Já tenho um código" }));
+    expect(await screen.findByRole("heading", { name: "Digite o código" })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/puder entrar|Pedimos um código/);
+    expect(server.count("POST /api/auth/request")).toBe(asked);
+
+    // reenvio recusado: continua no passo do código, com o aviso, e o código que a pessoa tem entra
+    server.requestStatus = 503;
+    fireEvent.click(screen.getByRole("button", { name: /Reenviar código/ }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/indisponível/);
+    fireEvent.input(codeBox(), { target: { value: "123456" } });
+    expect(await screen.findByRole("navigation", { name: "Principal" })).toBeTruthy();
+  });
+
+  it("\"Já tenho um código\" pede o e-mail antes; a espera longa aparece em minutos ou horas", async () => {
+    fakeAccountServer();
+    render(
+      <AuthGate>
+        <App />
+      </AuthGate>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Já tenho um código" }));
+    expect(screen.getByRole("alert").textContent).toMatch(/e-mail válido/);
+    expect([45, 600, 86_400].map(waitText)).toEqual(["em 45 s", "em 10 min", "em 24 h"]);
   });
 
   it("sem rede: diz que não há conexão e deixa tentar de novo", async () => {

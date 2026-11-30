@@ -37,7 +37,7 @@ const MESSAGES: Record<AuthFailureReason, string> = {
   network: "Sem conexão com o servidor. Confira a internet e tente de novo.",
   request: "Não deu certo. Confira o que digitou e tente de novo.",
   limited: "Muitas tentativas em pouco tempo. Espere um pouco e tente de novo.",
-  unavailable: "Login indisponível: envio de e-mail não configurado.",
+  unavailable: "O serviço não está disponível agora. Tente mais tarde.",
   server: "O servidor não respondeu direito. Tente de novo em instantes.",
 };
 

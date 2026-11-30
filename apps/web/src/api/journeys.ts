@@ -21,11 +21,12 @@ export interface JourneyRequest {
  * - "network": o pedido nem chegou (sem rede, servidor do app fora do ar);
  * - "timeout": o servidor do app demorou demais;
  * - "server": o servidor do app respondeu com erro ou com algo que não é o contrato;
+ * - "busy": o servidor está ocupado, ou a conta pediu demais (429, 503), com a mensagem dele;
  * - "request": o servidor recusou o pedido (400), com a mensagem dele.
  * A falha da BASE DA CIDADE não chega aqui: nesse caso o servidor responde 200 com dado de
  * reserva e avisa em `freshness.anyStale` e `completeness.failedStops`.
  */
-export type JourneyFailureReason = "network" | "timeout" | "server" | "request";
+export type JourneyFailureReason = "network" | "timeout" | "server" | "busy" | "request";
 
 export interface JourneyFailure {
   ok: false;
@@ -93,7 +94,7 @@ export async function fetchJourney(
         typeof body === "object" && body !== null && typeof (body as { error?: unknown }).error === "string"
           ? (body as { error: string }).error
           : undefined;
-      const failure: JourneyFailure = { ok: false, reason: res.status === 400 ? "request" : "server", status: res.status };
+      const failure: JourneyFailure = { ok: false, reason: res.status === 400 ? "request" : res.status === 429 || res.status === 503 ? "busy" : "server", status: res.status };
       if (message !== undefined) failure.message = message;
       return failure;
     }
