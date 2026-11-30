@@ -6,5 +6,5 @@ export { createMobilibusHttp } from "./http-client.ts";
 export type { FetchLike, MobilibusHttp, MobilibusHttpOptions } from "./http-client.ts";
 export { createMobilibusRawApi } from "./api.ts";
 export type { MobilibusRawApi } from "./api.ts";
-export { createMobilibusSource, DEPARTURES_KEY_PREFIX } from "./source.ts";
+export { createDurableRule, createMobilibusSource, DEPARTURES_KEY_PREFIX } from "./source.ts";
 export type { MobilibusSource, MobilibusSourceOptions } from "./source.ts";

@@ -21,10 +21,10 @@ import { loadStopIndexFromCache } from "./journeys/stop-index.ts";
 import { createPlaceService } from "./places/service.ts";
 import { loadTripLinesFromCache } from "./places/trip-lines.ts";
 import {
+  createDurableRule,
   createMobilibusHttp,
   createMobilibusRawApi,
   createMobilibusSource,
-  DEPARTURES_KEY_PREFIX,
 } from "./source/mobilibus/index.ts";
 import { createPhotonGeocoder, createPhotonHttp } from "./source/photon/index.ts";
 
@@ -52,12 +52,9 @@ const index = await loadStopIndexFromCache(store);
 const source = createMobilibusSource({
   api: createMobilibusRawApi(createMobilibusHttp()),
   cache: createCachedLoader({
-    // as partidas de um ponto que o índice não conhece (um ID inventado, por exemplo) não viram arquivo
     store: createSplitStore({
       durable: store,
-      isDurable: (key) =>
-        !key.startsWith(DEPARTURES_KEY_PREFIX) ||
-        index.getStop(Number(key.slice(DEPARTURES_KEY_PREFIX.length))) !== undefined,
+      isDurable: createDurableRule((stopId) => index.getStop(stopId) !== undefined),
     }),
   }),
 });

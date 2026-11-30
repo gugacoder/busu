@@ -6,6 +6,14 @@ import { mapDepartures, mapRoutes, mapTimetable, mapTripDetails } from "./mapper
 
 export const DEPARTURES_KEY_PREFIX = "departures-";
 
+/**
+ * O que pode virar arquivo: tudo, menos as partidas de um ponto que o índice não conhece (um ID
+ * inventado num pedido, por exemplo). `knowsStop` é consultado a cada gravação, porque o índice cresce.
+ */
+export function createDurableRule(knowsStop: (stopId: number) => boolean): (key: string) => boolean {
+  return (key) => !key.startsWith(DEPARTURES_KEY_PREFIX) || knowsStop(Number(key.slice(DEPARTURES_KEY_PREFIX.length)));
+}
+
 export interface MobilibusSourceOptions {
   api: MobilibusRawApi;
   cache: CachedLoader;

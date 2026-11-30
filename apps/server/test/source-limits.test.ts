@@ -18,10 +18,11 @@ import { SourceBusyError } from "../src/source/busy.ts";
 import { createCallQueue } from "../src/source/call-queue.ts";
 import { createMobilibusRawApi } from "../src/source/mobilibus/api.ts";
 import { createMobilibusHttp } from "../src/source/mobilibus/http-client.ts";
-import { createMobilibusSource } from "../src/source/mobilibus/source.ts";
+import { createDurableRule, createMobilibusSource } from "../src/source/mobilibus/source.ts";
 import { createPhotonHttp } from "../src/source/photon/http-client.ts";
 import { createPhotonGeocoder } from "../src/source/photon/source.ts";
-import { everyoneIn, jsonResponse } from "./helpers.ts";
+import { createFixtureFetch, everyoneIn, jsonResponse } from "./helpers.ts";
+import { CENTRO, DEP_FILGUEIRAS_2124, departuresFixture, FILGUEIRAS_STOP, tripDetailsFileMap } from "./journeys-fixtures.ts";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -191,6 +192,25 @@ describe("uma conta não deixa os horários indisponíveis para as outras", () =
     }
   });
 
+  it("conta com 12 trajetos de 4 pontos e cache frio: só 200 ou 503, e em poucas rodadas todos ficam completos", async () => {
+    const s = setup();
+    const done = new Set<number>();
+    for (let round = 0; round < 6 && done.size < 12; round++) {
+      const jobs = stopsFrom(0, 12);
+      const worker = async () => {
+        for (let n = jobs.shift(); n !== undefined; n = jobs.shift()) {
+          const r = await s.journey("a", stopsFrom(100 + n * 4, 4));
+          expect([200, 503]).toContain(r.status);
+          if (r.status === 200 && (r.body as unknown as JourneyResponse).completeness.complete) done.add(n);
+        }
+      };
+      const all = Promise.all(Array.from({ length: 5 }, worker));
+      await advance(45_000);
+      await all;
+    }
+    expect(done.size).toBe(12);
+  });
+
   it("60 pedidos por minuto por conta; outra conta não é afetada, e a janela renova", async () => {
     const s = setup();
     const seed = s.journey("a", [1]);
@@ -349,6 +369,51 @@ describe("busca de endereços: as mesmas regras", () => {
   });
 });
 
+describe("busca de endereços: erro, chamada dividida e dado vencido, pela rota", () => {
+  it("depois de um erro, a vaga da conta e a da fila voltam", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const s = setup();
+    s.state.fail = true;
+    const failed = stopsFrom(1, 10).map((n) => s.geocode(`c${n}`, `rua${n}`));
+    await advance(9_000);
+    for (const r of await Promise.all(failed)) expect(r.status).toBe(502);
+    s.state.fail = false;
+    const again = stopsFrom(1, 10).map((n) => s.geocode(`c${n}`, `nova${n}`));
+    await advance(9_000);
+    for (const r of await Promise.all(again)) expect(r.status).toBe(200);
+  });
+
+  it("quem desiste pelo prazo não derruba quem divide a mesma busca", async () => {
+    const s = setup({ latencyMs: 7_000 });
+    const blocker = s.geocode("x", "antes");
+    await advance(1);
+    const first = s.geocode("a", "junto");
+    await advance(6_000);
+    const second = s.geocode("b", "junto");
+    await advance(9_000);
+    expect((await blocker).status).toBe(200);
+    expect((await first).status).toBe(503);
+    expect((await second).status).toBe(200);
+    expect(s.calls).toEqual(["antes", "junto"]);
+  });
+
+  it("com a fila cheia, uma busca vencida responde na hora", async () => {
+    const s = setup();
+    const seed = s.geocode("z", "praca");
+    await advance(2_000);
+    expect((await seed).status).toBe(200);
+    await advance(11 * 60_000); // passou dos 10 minutos de validade, mas não de 1 hora
+    s.state.hang = true;
+    const busy = stopsFrom(1, 10).map((n) => s.geocode(`c${n}`, `rua${n}`));
+    await advance(1);
+    const old = await s.geocode("z", "praca");
+    expect([old.status, old.took]).toEqual([200, 0]);
+    expect((await s.geocode("z", "outra")).status).toBe(503);
+    await advance(20_000);
+    await Promise.all(busy);
+  });
+});
+
 describe("pontos que o índice não conhece", () => {
   let dir = "";
   afterEach(async () => {
@@ -362,7 +427,7 @@ describe("pontos que o índice não conhece", () => {
     const known = new Set([5]);
     const store = createSplitStore({
       durable: createDiskStore(dir),
-      isDurable: (key) => !key.startsWith("departures-") || known.has(Number(key.slice("departures-".length))),
+      isDurable: createDurableRule((stopId) => known.has(stopId)),
     });
     const calls: string[] = [];
     const source = createMobilibusSource({
@@ -388,6 +453,32 @@ describe("pontos que o índice não conhece", () => {
     await store.set("departures-123456", { value: 1, storedAt: 2 });
     expect((await readdir(dir)).sort()).toEqual(["departures-123456.json", "departures-5.json"]);
     expect(await store.get("departures-123456")).toEqual({ value: 1, storedAt: 2 });
+  });
+
+  it("trajeto salvo com viagens e cache frio: as viagens vão para o disco, o ponto inventado não", async () => {
+    vi.useRealTimers();
+    dir = await mkdtemp(join(tmpdir(), "busu-cache-"));
+    const now = () => Date.parse(departuresFixture(DEP_FILGUEIRAS_2124).serverTime);
+    const index = createStopIndex();
+    const store = createSplitStore({
+      durable: createDiskStore(dir),
+      isDurable: createDurableRule((stopId) => index.getStop(stopId) !== undefined),
+    });
+    const { fetch } = createFixtureFetch({ ...tripDetailsFileMap(), [`departures:${FILGUEIRAS_STOP}`]: DEP_FILGUEIRAS_2124, "departures:999": DEP_FILGUEIRAS_2124 });
+    const source = createMobilibusSource({
+      api: createMobilibusRawApi(createMobilibusHttp({ fetch, minPauseMs: 0 })),
+      cache: createCachedLoader({ store, now }),
+    });
+    const service = createJourneyService({ source, index, now, timeBudgetMs: Infinity });
+    const plan = (fromStops: number[]) => service.plan({ from: null, fromStops, to: CENTRO, fromRadiusM: 400, toRadiusM: 400 }, "a");
+    const r = await plan([FILGUEIRAS_STOP, 999]);
+    expect(r.options.length).toBeGreaterThan(0);
+    const files = await readdir(dir);
+    expect(files.some((f) => f.startsWith("trip-details-"))).toBe(true);
+    expect(files).not.toContain("departures-999.json");
+    // conhecido pelas viagens, o ponto de verdade pode ir para o disco
+    const rule = createDurableRule((stopId) => index.getStop(stopId) !== undefined);
+    expect([rule(`departures-${FILGUEIRAS_STOP}`), rule("departures-999"), rule("departures-"), rule("routes")]).toEqual([true, false, false, true]);
   });
 
   it("a memória dos desconhecidos tem teto", async () => {

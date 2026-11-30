@@ -101,6 +101,24 @@ describe("código preso ao navegador que o pediu", () => {
     expect((await s.browser(ipOf(3)).ask()).status).toBe(200);
   });
 
+  it("outra pessoa gasta os 5 envios do dia da rede + caixa dela: o código da pessoa vale, e ela ainda pede outro", async () => {
+    const s = setup();
+    const attacker = s.browser(ipOf(2));
+    for (let i = 0; i < 4; i++) {
+      expect((await attacker.ask()).status).toBe(200);
+      s.clock.t += 16 * 60_000;
+    }
+    const a = s.browser(ipOf(1));
+    expect((await a.ask()).status).toBe(200);
+    const code = s.lastCode();
+    expect((await attacker.ask()).status).toBe(200); // o 5º
+    s.clock.t += 2 * 60_000;
+    expect((await attacker.ask()).status).toBe(429);
+    expect(s.sent).toHaveLength(6);
+    expect((await a.verify(code)).status).toBe(200);
+    expect((await s.browser(ipOf(3)).ask()).status).toBe(200);
+  });
+
   it("o código certo falha sem cookie, com o cookie de outro e com outro e-mail, sem gastar o desafio", async () => {
     const s = setup();
     const a = s.browser(ipOf(1));

@@ -42,6 +42,19 @@ describe("limite de pedidos por IP", () => {
     expect((await get(a, "/api/x", { "x-forwarded-for": "7.7.7.7, 1.1.1.1" })).status).toBe(429);
   });
 
+  it("IP:porta, em IPv4 e IPv6, conta como o mesmo IP", async () => {
+    for (const [first, second, other] of [
+      ["1.1.1.1:5000", "1.1.1.1:6000", "1.1.1.2:5000"],
+      ["[2001:db8::1]:5000", "[2001:db8::1]:6000", "[2001:db8::2]:5000"],
+      ["2001:db8::1:5000", "2001:db8::1:5000", "2001:db8::1:6000"], // sem colchetes não há porta: é o endereço inteiro
+    ] as const) {
+      const a = app({ limit: 1, trustProxy: true });
+      await get(a, "/api/x", { "x-forwarded-for": first });
+      expect((await get(a, "/api/x", { "x-forwarded-for": second })).status, second).toBe(429);
+      expect((await get(a, "/api/x", { "x-forwarded-for": other })).status, other).not.toBe(429);
+    }
+  });
+
   it("limite 0 desliga", async () => {
     const a = app({ limit: 0 });
     for (let i = 0; i < 5; i++) expect((await get(a, "/api/x")).status).not.toBe(429);

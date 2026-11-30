@@ -17,11 +17,16 @@ export interface RateLimitOptions {
 }
 
 /** With one trusted proxy, the last `X-Forwarded-For` entry is the one the proxy itself saw; earlier ones are client-controlled. */
+/** Alguns proxies mandam `IP:porta`: com a porta, cada conexão teria o seu próprio limite. */
+function withoutPort(address: string): string {
+  return /^(\d+\.\d+\.\d+\.\d+):\d+$/.exec(address)?.[1] ?? /^\[(.+)\]:\d+$/.exec(address)?.[1] ?? address;
+}
+
 export function clientIp(c: Context, options: Pick<RateLimitOptions, "trustProxy" | "remoteAddress">): string {
   if (options.trustProxy) {
     const parts = (c.req.header("x-forwarded-for") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
     const last = parts[parts.length - 1];
-    if (last) return last;
+    if (last) return withoutPort(last);
   }
   return options.remoteAddress?.(c) ?? "unknown";
 }
