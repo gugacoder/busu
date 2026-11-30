@@ -1,5 +1,6 @@
 /*
   Tokens do visual Sóbrio (docs/04-preview/visual.html), com os MESMOS nomes.
+  A cor de ação é a da marca (brand/busu): marinho no claro, laranja no escuro.
   Os valores de cor estão em três blocos que precisam andar juntos:
     1. :root, [data-theme="light"]   claro (o padrão)
     2. @media dark + :root:not([data-theme="light"])   automático seguindo o celular
@@ -23,6 +24,9 @@
   /* a casca define a largura máxima do conteúdo; as páginas não */
   --page-max: 40rem;
   --tap: 44px;
+
+  /* o laranja da marca como acento, só onde não é texto (miolo do pino no mapa) */
+  --accent: #fea230;
 }
 
 /*
@@ -43,8 +47,10 @@
   --surface: #ffffff;
   --text: #0b1220;
   --text2: #424c63;
-  --action: #0b4fd8;
+  --action: #012d44;
   --on-action: #ffffff;
+  /* borda da faixa informativa: no escuro é neutra, para o laranja não parecer o âmbar de aviso */
+  --info-line: #012d44;
   --live: #0a6b3b;
   --on-live: #ffffff;
   --live-bg: #e2f4ea;
@@ -69,8 +75,9 @@
     --surface: #1a202b;
     --text: #f4f6fa;
     --text2: #b6c0d2;
-    --action: #8ab4ff;
-    --on-action: #06122b;
+    --action: #fea230;
+    --on-action: #012d44;
+    --info-line: #b6c0d2;
     --live: #4fd08a;
     --on-live: #04210f;
     --live-bg: #10301f;
@@ -95,8 +102,9 @@
   --surface: #1a202b;
   --text: #f4f6fa;
   --text2: #b6c0d2;
-  --action: #8ab4ff;
-  --on-action: #06122b;
+  --action: #fea230;
+  --on-action: #012d44;
+  --info-line: #b6c0d2;
   --live: #4fd08a;
   --on-live: #04210f;
   --live-bg: #10301f;

@@ -85,6 +85,9 @@
 .pf-in:focus-visible {
   outline-offset: -3px;
 }
+.pf-in.hot:focus-visible {
+  outline-color: var(--on-action);
+}
 .pf-hint {
   font-size: 13px;
   color: var(--text2);
@@ -197,6 +200,14 @@ p.mapp-over {
   align-self: center;
 }
 
+/* o mapa é sempre claro (data-theme="light" em MapPicker.tsx): aqui a ação é o marinho */
+.mapp-map:focus-visible {
+  outline-offset: -3px;
+}
+.mapp-map .leaflet-control-attribution a {
+  color: var(--action);
+}
+
 /* o pino: uma gota desenhada em CSS, com a ponta no lugar apontado */
 .mapp-pin {
   background: none;
@@ -219,7 +230,7 @@ p.mapp-over {
   position: absolute;
   inset: 7px;
   border-radius: 50%;
-  background: var(--surface);
+  background: var(--accent);
 }
 /* o círculo onde o app procura os pontos, e os pontos de ônibus dentro dele */
 .mapp-ring {
