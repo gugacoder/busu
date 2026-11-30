@@ -3,7 +3,7 @@
   - chamada com tempo limite;
   - o último resultado de cada trajeto fica guardado no aparelho, para o modo sem rede.
 */
-import { reportUnauthorized } from "../auth/session.ts";
+import { reportStatus } from "../auth/session.ts";
 import type { JourneyResponse, LatLngDto } from "./journeys-types.ts";
 
 export interface JourneyRequest {
@@ -82,7 +82,7 @@ export async function fetchJourney(
 
   try {
     const res = await doFetch(journeyUrl(req), { signal: controller.signal, headers: { accept: "application/json" } });
-    if (res.status === 401) reportUnauthorized(); // sessão vencida: a casca leva à tela de entrada
+    reportStatus(res.status); // sessão vencida ou acesso retirado: a casca troca de tela
     let body: unknown = null;
     try {
       body = await res.json();

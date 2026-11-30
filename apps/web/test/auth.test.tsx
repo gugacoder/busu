@@ -192,7 +192,7 @@ describe("tela de entrada", () => {
     );
     fireEvent.input(await screen.findByLabelText("E-mail"), { target: { value: EMAIL } });
     fireEvent.click(screen.getByRole("button", { name: "Enviar código" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("Login indisponível: envio de e-mail não configurado.");
+    expect((await screen.findByRole("alert")).textContent).toMatch(/^Login indisponível: envio de e-mail não configurado./);
     expect(screen.getByRole("heading", { name: "Entrar" })).toBeTruthy();
 
     server.requestStatus = 429;

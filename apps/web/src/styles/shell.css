@@ -32,6 +32,13 @@
   gap: 10px;
 }
 
+/* telas com lista e painel lado a lado (Pessoas), do tablet para cima */
+@media (min-width: 48rem) {
+  .app-page.wide {
+    max-width: calc(var(--page-max) * 1.8);
+  }
+}
+
 /* a marca: um arquivo por tema, escolhido como os tokens de cor (claro, automático, escuro) */
 .brand {
   display: flex;

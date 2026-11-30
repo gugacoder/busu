@@ -1,9 +1,12 @@
-import { useState } from "preact/hooks";
-import { signOut } from "../auth/Gate.tsx";
+import { useEffect, useState } from "preact/hooks";
+import { fetchSummary, useAccess } from "../access/access.ts";
+import { OperatorInvite } from "../access/OperatorInvite.tsx";
 import { DeleteAccountContact } from "../auth/Privacy.tsx";
 import { useSession } from "../auth/session.ts";
+import { SignOutButtons } from "../auth/SignOut.tsx";
+import { useOnline } from "../net/useOnline.ts";
 import { BackIcon } from "../components/icons.tsx";
-import { Button, Segmented } from "../components/controls.tsx";
+import { Segmented } from "../components/controls.tsx";
 import { EmptyState, PageHeader } from "../components/page.tsx";
 import { Link } from "../router/router.tsx";
 import { type ThemeChoice, useTheme } from "../theme/theme.ts";
@@ -48,6 +51,7 @@ export function SettingsPage() {
           claro e o escuro do celular.
         </p>
       </section>
+      <AccessSection />
       <section class="setting" aria-labelledby="h-versao">
         <h2 id="h-versao">Versão do app</h2>
         <p>
@@ -59,10 +63,63 @@ export function SettingsPage() {
   );
 }
 
+/** "Convidar" para members; "Pessoas", com quantos pedidos esperam, para operators; e o convite para ser operator. */
+function AccessSection() {
+  const access = useAccess();
+  const online = useOnline();
+  const operator = access?.role === "operator";
+  const [waiting, setWaiting] = useState<number | null>(null);
+  useEffect(() => {
+    if (!operator || !online) {
+      setWaiting(null);
+      return;
+    }
+    let gone = false;
+    void fetchSummary().then((res) => {
+      if (!gone) setWaiting(res.ok ? res.data.counts.queue : null);
+    });
+    return () => {
+      gone = true;
+    };
+  }, [operator, online]);
+
+  return (
+    <>
+      {access?.operatorInvite && (
+        <section class="setting" aria-labelledby="h-operator">
+          <h2 id="h-operator">Convite para ser operator</h2>
+          <OperatorInvite expiresAt={access.operatorInvite.expiresAt} />
+        </section>
+      )}
+      {access?.role === "member" && (
+        <Link href="/ajustes/convidar" class="setting-link">
+          <span>
+            Convidar
+            <small>Chame alguém para o Busu</small>
+          </span>
+          <BackIcon />
+        </Link>
+      )}
+      {operator && (
+        <Link href="/ajustes/pessoas" class="setting-link">
+          <span>
+            Pessoas
+            <small>Pedidos, vagas e convites</small>
+          </span>
+          {waiting !== null && waiting > 0 && (
+            <span class="count-badge">
+              {waiting} <span class="sr-only">{waiting === 1 ? "pedido na fila" : "pedidos na fila"}</span>
+            </span>
+          )}
+          <BackIcon />
+        </Link>
+      )}
+    </>
+  );
+}
+
 /** A conta e o "Sair", discretos, no fim dos Ajustes. Só existe com sessão. */
 function AccountSection({ email, offline }: { email: string; offline: boolean }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   return (
     <section class="setting" aria-labelledby="h-conta">
       <h2 id="h-conta">Conta</h2>
@@ -70,23 +127,7 @@ function AccountSection({ email, offline }: { email: string; offline: boolean })
         Você entrou como <span class="account-mail">{email}</span>. Seus trajetos, lugares guardados e tema ficam nessa conta.
         {offline && " Sem conexão com o servidor agora: o que você mudar sobe quando a rede voltar."}
       </p>
-      {error && <p role="alert">{error}</p>}
-      <Button
-        inline
-        disabled={busy}
-        onClick={async () => {
-          setBusy(true);
-          setError(null);
-          const res = await signOut();
-          // deu certo: a tela de entrada já tomou o lugar desta
-          if (!res.ok) {
-            setError(res.message);
-            setBusy(false);
-          }
-        }}
-      >
-        {busy ? "Saindo…" : "Sair"}
-      </Button>
+      <SignOutButtons />
       <p>
         <DeleteAccountContact />
       </p>

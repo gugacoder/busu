@@ -3,7 +3,7 @@
   Nenhuma delas fala com a base da cidade: quem responde é o índice do servidor do app.
 */
 import { useEffect, useState } from "preact/hooks";
-import { reportUnauthorized } from "../auth/session.ts";
+import { reportStatus } from "../auth/session.ts";
 import type { DestinationsResponse, PlacesSearchResponse, StopsNearResponse } from "./places-types.ts";
 
 export type RemoteFailureReason = "network" | "timeout" | "server" | "request";
@@ -31,7 +31,7 @@ export async function getJson<T>(url: string, opts: { timeoutMs?: number; fetchI
   }, opts.timeoutMs ?? PLACES_TIMEOUT_MS);
   try {
     const res = await doFetch(url, { signal: controller.signal, headers: { accept: "application/json" } });
-    if (res.status === 401) reportUnauthorized(); // sessão vencida: a casca leva à tela de entrada
+    reportStatus(res.status); // sessão vencida ou acesso retirado: a casca troca de tela
     let body: unknown = null;
     try {
       body = await res.json();

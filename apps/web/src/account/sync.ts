@@ -17,7 +17,7 @@ import { isSavedJourney, JOURNEYS_KEY, readJourneys, type SavedJourney, saveJour
 import { onLocalChange } from "../lib/local-changes.ts";
 import { createStore } from "../lib/store.ts";
 import { readSavedPlaces, replaceSavedPlaces, SAVED_PLACES_KEY, type SavedPlace } from "../places/saved-places.ts";
-import { authCall, reportUnauthorized } from "../auth/session.ts";
+import { authCall, reportStatus } from "../auth/session.ts";
 import { applyRemoteTheme, hasStoredTheme, isThemeChoice, readTheme, type ThemeChoice } from "../theme/theme.ts";
 
 export const ACCOUNT_META_KEY = "busu:conta";
@@ -138,13 +138,22 @@ export function clearLocalAccount(): void {
   replaceSavedPlaces([]);
 }
 
-export type SyncOutcome = { ok: true } | { ok: false; reason: "network" | "unauthorized" | "server" };
+export type SyncOutcome = { ok: true } | { ok: false; reason: "network" | "unauthorized" | "server"; status?: number };
+
+function failed(res: { reason: string; status?: number }): SyncOutcome {
+  reportStatus(res.status);
+  if (res.reason === "network") return { ok: false, reason: "network" };
+  return {
+    ok: false,
+    reason: res.status === 401 ? "unauthorized" : "server",
+    ...(res.status !== undefined && res.status !== 401 ? { status: res.status } : {}),
+  };
+}
 
 async function syncOnce(email: string): Promise<SyncOutcome> {
   const got = await authCall<unknown>("GET", "/api/account");
   if (!got.ok) {
-    if (got.status === 401) reportUnauthorized();
-    return { ok: false, reason: got.status === 401 ? "unauthorized" : got.reason === "network" ? "network" : "server" };
+    return failed(got);
   }
   let server = cleanResponse(got.data);
   if (!server) return { ok: false, reason: "server" };
@@ -166,11 +175,8 @@ async function syncOnce(email: string): Promise<SyncOutcome> {
       rev = cleanResponse(put.data)?.rev ?? server.rev + 1;
       break;
     }
-    if (put.status === 401) reportUnauthorized();
     // 409: outro aparelho gravou no meio. Lê de novo, junta e tenta mais uma vez.
-    if (put.status !== 409 || attempt >= 1) {
-      return { ok: false, reason: put.status === 401 ? "unauthorized" : put.reason === "network" ? "network" : "server" };
-    }
+    if (put.status !== 409 || attempt >= 1) return failed(put);
     const fresh = await authCall<unknown>("GET", "/api/account");
     const freshServer = fresh.ok ? cleanResponse(fresh.data) : null;
     if (!freshServer) return { ok: false, reason: fresh.ok || fresh.reason !== "network" ? "server" : "network" };

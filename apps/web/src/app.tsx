@@ -3,6 +3,8 @@ import { Shell } from "./shell/Shell.tsx";
 import { usePath } from "./router/router.tsx";
 import { NotFoundPage, SettingsPage } from "./pages/pages.tsx";
 import { ExplorePage } from "./pages/Explore.tsx";
+import { InvitePage } from "./access/InvitePage.tsx";
+import { PeoplePage } from "./access/PeoplePage.tsx";
 import { NewRoutePage } from "./pages/NewRoute.tsx";
 import { MyRoutesPage } from "./pages/MyRoutes.tsx";
 import { Vitrine } from "./pages/Vitrine.tsx";
@@ -12,6 +14,8 @@ const ROUTES: Record<string, ComponentType> = {
   "/novo": NewRoutePage,
   "/explorar": ExplorePage,
   "/ajustes": SettingsPage,
+  "/ajustes/convidar": InvitePage,
+  "/ajustes/pessoas": PeoplePage,
 };
 
 // A vitrine existe só em desenvolvimento (no build, este ramo some).

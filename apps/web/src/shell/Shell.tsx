@@ -1,8 +1,9 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
+import { useAccess } from "../access/access.ts";
 import { Banner } from "../components/controls.tsx";
 import { useOnline } from "../net/useOnline.ts";
-import { Link, usePath } from "../router/router.tsx";
+import { Link, navigate, usePath } from "../router/router.tsx";
 import { applyUpdate, useUpdateAvailable } from "../pwa/update.ts";
 
 interface NavItem {
@@ -75,6 +76,21 @@ export function StatusBanners() {
   );
 }
 
+/** As telas com lista e painel lado a lado; nas outras, a largura continua a de leitura. */
+const WIDE_PATHS: ReadonlySet<string> = new Set(["/ajustes/pessoas"]);
+
+/** Quem foi convidado para ser operator fica sabendo em qualquer tela; aceitar é nos Ajustes. */
+function OperatorInviteBanner() {
+  const access = useAccess();
+  const path = usePath();
+  if (!access?.operatorInvite || path === "/ajustes") return null;
+  return (
+    <Banner kind="info" title="Convite para ser operator." action={{ label: "Ver convite", onClick: () => navigate("/ajustes") }}>
+      Nada muda até você aceitar.
+    </Banner>
+  );
+}
+
 /** A casca: conteúdo rolável, com largura máxima da casca, e a barra de baixo fixa. */
 export function Shell({ children }: { children: ComponentChildren }) {
   const path = usePath();
@@ -96,9 +112,10 @@ export function Shell({ children }: { children: ComponentChildren }) {
   return (
     <div class="app">
       <main class="app-content" ref={content}>
-        <div class="app-page">
+        <div class={WIDE_PATHS.has(path) ? "app-page wide" : "app-page"}>
           <BrandMark />
           <StatusBanners />
+          <OperatorInviteBanner />
           {children}
         </div>
       </main>

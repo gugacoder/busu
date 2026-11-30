@@ -3,11 +3,11 @@ import { createStore, useStore } from "../lib/store.ts";
 
 /*
   Roteador mínimo próprio, sobre a History API (cerca de 60 linhas).
-  Escolhido no lugar do preact-iso: o app tem quatro rotas planas, sem parâmetros,
+  Escolhido no lugar do preact-iso: o app tem poucas rotas planas, sem parâmetros,
   e o estado já mora na URL; uma dependência a menos e nada de carregar o que não se usa.
 */
 
-export type RoutePath = "/" | "/novo" | "/explorar" | "/ajustes" | "/vitrine";
+export type RoutePath = "/" | "/novo" | "/explorar" | "/ajustes" | "/ajustes/convidar" | "/ajustes/pessoas" | "/vitrine";
 
 /** Tira barra final e query/hash; "" vira "/". */
 export function normalizePath(raw: string): string {

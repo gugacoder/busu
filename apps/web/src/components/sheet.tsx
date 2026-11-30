@@ -52,6 +52,7 @@ export function Sheet({
   labelledBy,
   onClose,
   embedded = false,
+  class: cls,
   children,
 }: {
   /** id do título da gaveta. */
@@ -59,6 +60,7 @@ export function Sheet({
   onClose: () => void;
   /** Na vitrine: fica no fluxo e não toma o foco. */
   embedded?: boolean;
+  class?: string;
   children: ComponentChildren;
 }) {
   const panel = useRef<HTMLDivElement>(null);
@@ -67,7 +69,7 @@ export function Sheet({
     <>
       {!embedded && <div class="drw-back" onClick={onClose} />}
       <div
-        class={embedded ? "drw embedded" : "drw"}
+        class={["drw", embedded ? "embedded" : "", cls ?? ""].filter(Boolean).join(" ")}
         role="dialog"
         aria-modal={embedded ? undefined : "true"}
         aria-labelledby={labelledBy}

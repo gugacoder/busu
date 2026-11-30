@@ -5,8 +5,9 @@
 */
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button } from "../components/controls.tsx";
+import { isEmail } from "./email.ts";
 import { PrivacyNotice } from "./Privacy.tsx";
-import { requestLoginCode, verifyLoginCode } from "./session.ts";
+import { requestLoginCode, type SessionResponse, verifyLoginCode } from "./session.ts";
 
 /** O mesmo intervalo que o servidor exige entre dois pedidos para o mesmo e-mail. */
 export const RESEND_WAIT_S = 60;
@@ -19,11 +20,13 @@ export function waitText(seconds: number): string {
   return minutes < 120 ? `em ${minutes} min` : `em ${Math.ceil(minutes / 60)} h`;
 }
 
-const isEmail = (text: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text);
+/** Numa recusa, um código que já chegou (ou que ainda chegue) continua valendo neste navegador. */
+const haveCode = (onCodeStep: boolean) =>
+  onCodeStep ? "Se um código chegou, digite-o aqui." : "Se um código chegou, toque em “Já tenho um código”.";
 
 const onlyDigits = (text: string) => text.replace(/\D/g, "").slice(0, CODE_LENGTH);
 
-export function LoginScreen({ expired = false, onSignedIn }: { expired?: boolean; onSignedIn: (email: string) => void | Promise<void> }) {
+export function LoginScreen({ expired = false, onSignedIn }: { expired?: boolean; onSignedIn: (session: SessionResponse) => void | Promise<void> }) {
   const [step, setStep] = useState<"email" | "code">("email");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
@@ -72,10 +75,10 @@ export function LoginScreen({ expired = false, onSignedIn }: { expired?: boolean
     }
     if (res.reason === "limited" && res.retryAfterS !== undefined) {
       setWait({ to, until: t + res.retryAfterS * 1000 });
-      setError(`Muitos pedidos de código. Tente de novo ${waitText(res.retryAfterS)}.`);
+      setError(`Muitos pedidos de código. Tente de novo ${waitText(res.retryAfterS)}. ${haveCode(again)}`);
       return;
     }
-    setError(res.message);
+    setError(res.reason === "unavailable" ? `${res.message} ${haveCode(again)}` : res.message);
   }
 
   /** O e-mail digitado, ou `null` (e o aviso na tela) se não parece um e-mail. */
@@ -123,7 +126,7 @@ export function LoginScreen({ expired = false, onSignedIn }: { expired?: boolean
     const res = await verifyLoginCode(codeEmail, value);
     verifying.current = false;
     if (res.ok) {
-      await onSignedIn(res.data.email);
+      await onSignedIn(res.data);
       return; // a casca troca de tela
     }
     setBusy(false);

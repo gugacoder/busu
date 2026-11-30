@@ -7,6 +7,7 @@ import "./styles/journeys.css";
 import "./styles/new-route.css";
 import "./styles/places.css";
 import "./styles/auth.css";
+import "./styles/access.css";
 import { App } from "./app.tsx";
 import { AuthGate } from "./auth/Gate.tsx";
 import { migrateLegacyStorage } from "./lib/legacy-storage.ts";
