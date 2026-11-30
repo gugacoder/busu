@@ -29,6 +29,8 @@ services:
       AUTH_ALLOWED_EMAILS: ${AUTH_ALLOWED_EMAILS:-}        # comma-separated; set it in .env (empty = refuse to start)
       AUTH_OPEN_SIGNUP: ${AUTH_OPEN_SIGNUP:-}              # "1" = accept an empty list (any e-mail may sign in)
       AUTH_MAX_CODES_PER_HOUR: ${AUTH_MAX_CODES_PER_HOUR:-}  # codes sent per hour, all e-mails together; empty = 30
+      AUTH_MAX_CODES_PER_DAY: ${AUTH_MAX_CODES_PER_DAY:-}    # same, per day; empty = 500 (lower it if the mailbox is shared or its quota is smaller)
+      DATA_DIR_MAX_MB: ${DATA_DIR_MAX_MB:-}                  # cap for /data/accounts, in MB; empty = 500
       HOSTINGER_MAIL_API_KEY: ${HOSTINGER_MAIL_API_KEY:-}  # without it, sign-in answers 503 "login indisponível"
       MAIL_FROM: ${MAIL_FROM:-}                            # the mailbox that sends the code
       MAIL_API_BASE: ${MAIL_API_BASE:-}                    # empty = https://api.mail.hostinger.com
