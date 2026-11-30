@@ -62,6 +62,13 @@ const PAIRS: readonly [string, string, number, string][] = [
   ["--warn", "--warn-bg", 4.5, "borda e marca de aviso"],
   ["--err", "--err-bg", 4.5, "marca de erro"],
   // marcas que não são texto: 3:1
+  ["--action", "--bg", 3, "anel de foco e borda sobre o fundo"],
+  ["--action", "--surface", 3, "anel de foco e borda sobre a superfície"],
+  ["--action", "--live-bg", 3, "anel de foco junto do ônibus de verdade"],
+  ["--action", "--warn-bg", 3, "anel de foco na faixa de aviso"],
+  ["--action", "--err-bg", 3, "anel de foco na faixa de erro"],
+  ["--info-line", "--bg", 3, "borda da faixa informativa, por fora"],
+  ["--info-line", "--surface", 3, "borda da faixa informativa, por dentro"],
   ["--live", "--surface", 3, "borda do ônibus de verdade"],
   ["--tab", "--bg", 3, "borda tracejada da tabela"],
 ];
@@ -73,6 +80,14 @@ describe.each([
   it.each(PAIRS)("%s sobre %s chega a %s:1 (%s)", (fg, bg, min) => {
     const ratio = contrast(t[fg]!, t[bg]!);
     expect(ratio, `${fg} ${t[fg]} sobre ${bg} ${t[bg]} = ${ratio.toFixed(2)}`).toBeGreaterThanOrEqual(min);
+  });
+});
+
+describe("marcas sobre o mapa, que é sempre claro", () => {
+  const fixed = block(outside, /:root/);
+  it("o marinho contrasta com o miolo laranja do pino e com as caixas brancas do Leaflet", () => {
+    expect(contrast(fixed["--accent"]!, light["--action"]!)).toBeGreaterThanOrEqual(3);
+    expect(contrast(light["--action"]!, "#ffffff")).toBeGreaterThanOrEqual(4.5);
   });
 });
 

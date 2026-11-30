@@ -5,6 +5,10 @@
 // A tela é o Explorar entre dois lugares públicos do centro; nada de endereço de pessoa.
 // O que aparece são os ônibus daquela hora: rodar de novo dá outra imagem.
 //
+// O app pede login: entre com uma conta de teste (teste@example.com) num servidor à parte, com DATA_DIR
+// próprio e AUTH_DEV_LOG_CODES=1, e passe o valor do cookie busu_session pela variável SCREENSHOT_SESSION.
+// A sessão nunca fica no repositório.
+//
 // Precisa de Node 22+ e de um Edge ou Chrome instalado (ou BROWSER_PATH apontando para um).
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -14,6 +18,12 @@ import { fileURLToPath } from "node:url";
 
 const base = (process.argv[2] ?? "http://127.0.0.1:8787").replace(/\/+$/, "");
 const out = join(dirname(fileURLToPath(import.meta.url)), "..", "apps", "web", "public", "screenshots");
+
+const session = process.env.SCREENSHOT_SESSION;
+if (!session) {
+  console.error("FALHOU: falta SCREENSHOT_SESSION (o cookie busu_session de uma conta de teste; veja o começo deste arquivo)");
+  process.exit(1);
+}
 
 const q = new URLSearchParams({ de: "-21.7612,-43.3497", deNome: "Parque Halfeld", para: "-21.7397,-43.3742", paraNome: "Rodoviária" });
 const PAGE = `${base}/explorar?${q}`;
@@ -93,6 +103,8 @@ try {
   await cdp("Emulation.setTimezoneOverride", { timezoneId: "America/Sao_Paulo" });
   await cdp("Emulation.setLocaleOverride", { locale: "pt-BR" });
 
+  await cdp("Network.setCookie", { name: "busu_session", value: session, url: base, httpOnly: true, sameSite: "Lax" });
+
   for (const s of SHOTS) {
     await cdp("Emulation.setDeviceMetricsOverride", { width: s.width, height: s.height, deviceScaleFactor: s.scale, mobile: s.mobile });
     await cdp("Page.navigate", { url: PAGE });
@@ -102,9 +114,10 @@ try {
     for (;;) {
       await sleep(1000);
       const r = await cdp("Runtime.evaluate", {
-        expression: `Boolean(document.querySelector("h1")) && !document.querySelector(".skel") && document.readyState === "complete" && !/buscando\.\.\.|buscando…/.test(document.body.innerText)`,
+        expression: `document.querySelector(".login-form") ? "login" : Boolean(document.querySelector("h1")) && !document.querySelector(".skel") && document.readyState === "complete" && !/buscando\.\.\.|buscando…/.test(document.body.innerText)`,
         returnByValue: true,
       });
+      if (r.result.value === "login") throw new Error("a sessão de SCREENSHOT_SESSION não vale neste servidor: apareceu a tela de entrada");
       if (r.result.value === true) break;
       if (Date.now() > deadline) throw new Error(`${s.file}: a tela não terminou de carregar em 3 min`);
     }
