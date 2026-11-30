@@ -1105,6 +1105,77 @@ describe("quando buscar", () => {
     c.stop();
   });
 
+  it("resultado incompleto e vazio não apaga as opções da tela nem do aparelho; completo e vazio, sim", async () => {
+    const c = controller();
+    c.start();
+    await tick(0);
+    const good = c.store.get()["descendo"]!;
+    expect(good.data!.options.length).toBeGreaterThan(0);
+    const saved = readLastResult("descendo");
+
+    reply = () => response([], { complete: false, generatedAt: Date.now() });
+    await tick(AUTO_REFRESH_MS + SEC);
+    expect(calls).toBe(2);
+    const kept = c.store.get()["descendo"]!;
+    expect([kept.data, kept.receivedAt, kept.loading]).toEqual([good.data, good.receivedAt, false]);
+    expect(kept.failure).toMatchObject({ reason: "busy", message: expect.stringMatching(/não chegaram completos/) });
+    expect(readLastResult("descendo")).toEqual(saved);
+
+    reply = () => response([], { complete: true, generatedAt: Date.now() });
+    await tick(AUTO_REFRESH_MS + SEC);
+    const empty = c.store.get()["descendo"]!;
+    expect([empty.data!.options, empty.failure]).toEqual([[], null]);
+    expect(readLastResult("descendo")!.data.options).toEqual([]);
+    c.stop();
+  });
+
+  it("o dado guardado no aparelho também resiste a um resultado incompleto e vazio", async () => {
+    saveLastResult("descendo", sampleReal(), SAMPLE_NOW - MIN);
+    reply = () => response([], { complete: false, generatedAt: Date.now() });
+    const c = controller();
+    c.start();
+    await tick(0);
+    expect(calls).toBe(1);
+    expect(c.store.get()["descendo"]).toMatchObject({ receivedAt: SAMPLE_NOW - MIN, fromCache: true });
+    expect(readLastResult("descendo")!.savedAt).toBe(SAMPLE_NOW - MIN);
+    c.stop();
+  });
+
+  it("ocupado: respeita o Retry-After até pelo botão; sozinho, espera um pouco a mais; depois volta ao normal", async () => {
+    let busy = true;
+    const c = createJourneysController(journeys, {
+      fetch: async () => {
+        calls++;
+        return busy ? { ok: false, reason: "busy", status: 503, retryAfterS: 40 } : { ok: true, data: sampleReal(Date.now()) };
+      },
+      now: () => Date.now(),
+      isVisible: () => true,
+      isOnline: () => true,
+      random: () => 0.8, // 4 s a mais
+    });
+    c.start();
+    await tick(0);
+    await tick(39 * SEC);
+    expect([c.refresh(), calls]).toEqual([0, 1]); // os 20 s já passaram, mas o servidor pediu 40
+    await tick(4 * SEC);
+    expect(calls).toBe(1);
+    await tick(2 * SEC);
+    expect(calls).toBe(2);
+    busy = false;
+    await tick(40 * SEC);
+    expect([c.refresh(), calls]).toEqual([1, 3]);
+    await tick(AUTO_REFRESH_MS + SEC);
+    expect(calls).toBe(4);
+    c.stop();
+  });
+
+  it("o cliente lê o Retry-After do servidor ocupado e ignora valor estranho", async () => {
+    const ask = (header: string) =>
+      fetchJourney({ to: { lat: 1, lng: 2 } }, { fetchImpl: async () => new Response("{}", { status: 503, headers: { "retry-after": header } }) });
+    expect(await ask("10")).toEqual({ ok: false, reason: "busy", status: 503, retryAfterS: 10 });
+    for (const odd of ["amanhã", "-5", "0"]) expect(await ask(odd)).toEqual({ ok: false, reason: "busy", status: 503 });
+  });
+
   it("sem rede não chama; quando a rede volta, busca", async () => {
     online = false;
     const c = controller();

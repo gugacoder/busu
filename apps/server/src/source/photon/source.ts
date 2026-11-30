@@ -1,7 +1,7 @@
 import { createBoundedStore } from "../../cache/bounded-store.ts";
 import { createCachedLoader } from "../../cache/cached-loader.ts";
 import { withDeadline } from "../busy.ts";
-import { DEFAULT_DEADLINE_MS, DEFAULT_TTL_MS, MAX_CACHE_ENTRIES } from "./config.ts";
+import { DEFAULT_DEADLINE_MS, DEFAULT_TTL_MS, MAX_CACHE_ENTRIES, MAX_RETENTION_MS } from "./config.ts";
 import type { GeocodePlace } from "./contract.ts";
 import type { PhotonHttp } from "./http-client.ts";
 import { fold, mapPhotonSearch } from "./mappers.ts";
@@ -32,7 +32,7 @@ export interface Geocoder {
 export function createPhotonGeocoder(options: PhotonGeocoderOptions): Geocoder {
   const ttlMs = options.ttlMs ?? DEFAULT_TTL_MS;
   const cache = createCachedLoader({
-    store: createBoundedStore(options.maxEntries ?? MAX_CACHE_ENTRIES),
+    store: createBoundedStore(options.maxEntries ?? MAX_CACHE_ENTRIES, { maxAgeMs: MAX_RETENTION_MS }),
     ...(options.now ? { now: options.now } : {}),
   });
   return {

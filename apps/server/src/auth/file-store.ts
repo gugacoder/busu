@@ -14,6 +14,10 @@ export const DISK_BLOCK = 4096;
 const onDisk = (bytes: number) => Math.ceil(bytes / DISK_BLOCK) * DISK_BLOCK;
 const ALERT_AT = 0.8;
 const ALERT_EVERY_MS = 60 * 60_000;
+/** De quanto em quanto tempo a pasta é medida de novo, para notar o que mudou por fora (um arquivo apagado à mão). */
+export const REMEASURE_MS = 10 * 60_000;
+/** Antes de recusar por falta de espaço, uma medida com esta idade ou mais é refeita. */
+export const REMEASURE_BEFORE_REFUSAL_MS = 60_000;
 
 export interface FileDocStoreOptions {
   /** Teto da pasta, em bytes ocupados no disco. Sem ele, não há teto. */
@@ -21,6 +25,9 @@ export interface FileDocStoreOptions {
   /** Documentos que nunca são recusados (mas contam no total). */
   alwaysWrite?: readonly string[];
   log?: (line: string) => void;
+  now?: () => number;
+  /** Chamada a cada medição da pasta inteira (testes). */
+  onMeasure?: () => void;
 }
 
 async function sizeOf(file: string): Promise<number> {
@@ -46,24 +53,32 @@ export function createFileDocStore(directory: string, options: FileDocStoreOptio
   const maxBytes = options.maxBytes ?? Number.POSITIVE_INFINITY;
   const alwaysWrite = new Set(options.alwaysWrite);
   const log = options.log ?? console.warn;
+  const now = options.now ?? Date.now;
   // uma escrita por vez na pasta: gravações seguidas não se atropelam nem passam juntas do teto
   let chain: Promise<void> = Promise.resolve();
   let seq = 0;
   const lastAlert = { near: Number.NEGATIVE_INFINITY, refused: Number.NEGATIVE_INFINITY };
 
-  /** Medido só quando um arquivo cresce: apagar um à mão devolve o espaço sem reiniciar o servidor. */
-  async function usage(): Promise<number> {
+  /** O uso da pasta, atualizado a cada troca. Só é lido e mudado dentro da fila de escrita. */
+  let measured: { used: number; at: number } | null = null;
+
+  /** O uso da pasta; mede tudo de novo se não há medida ou se ela tem `maxAgeMs` ou mais. */
+  async function usage(maxAgeMs: number): Promise<number> {
+    const t = now();
+    if (measured && t >= measured.at && t - measured.at < maxAgeMs) return measured.used;
+    options.onMeasure?.();
     const names = await readdir(directory);
     let total = 0;
     for (let i = 0; i < names.length; i += 100) {
       const sizes = await Promise.all(names.slice(i, i + 100).map((name) => sizeOf(join(directory, name))));
       for (const size of sizes) total += size;
     }
+    measured = { used: total, at: t };
     return total;
   }
 
   function alert(kind: keyof typeof lastAlert, used: number): void {
-    const t = Date.now();
+    const t = now();
     if (t - lastAlert[kind] < ALERT_EVERY_MS) return;
     lastAlert[kind] = t;
     const mb = (bytes: number) => (bytes / 1024 / 1024).toFixed(1);
@@ -98,13 +113,15 @@ export function createFileDocStore(directory: string, options: FileDocStoreOptio
       const text = JSON.stringify(value);
       const run = async () => {
         await mkdir(directory, { recursive: true });
+        let growth = 0;
         if (Number.isFinite(maxBytes)) {
-          const before = await sizeOf(file);
-          const after = onDisk(Buffer.byteLength(text));
-          if (after > before) {
-            const used = await usage();
-            const next = used - before + after;
-            if (next > maxBytes && !force && !alwaysWrite.has(name)) {
+          growth = onDisk(Buffer.byteLength(text)) - (await sizeOf(file));
+          if (growth > 0) {
+            const refusable = !force && !alwaysWrite.has(name);
+            let used = await usage(REMEASURE_MS);
+            if (refusable && used + growth > maxBytes) used = await usage(REMEASURE_BEFORE_REFUSAL_MS);
+            const next = used + growth;
+            if (refusable && next > maxBytes) {
               alert("refused", used);
               throw new StorageFullError();
             }
@@ -121,6 +138,7 @@ export function createFileDocStore(directory: string, options: FileDocStoreOptio
             await handle.close();
           }
           await rename(tmp, file);
+          if (measured) measured.used += growth; // só depois da troca
           await syncDirectory(directory);
         } catch (error) {
           await rm(tmp, { force: true }).catch(() => undefined);

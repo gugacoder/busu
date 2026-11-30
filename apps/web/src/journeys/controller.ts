@@ -4,7 +4,10 @@
   - com muitos trajetos, no máximo 5 pedidos ao mesmo tempo e 30 por minuto; o resto espera a vez
     (o servidor aceita 10 ao mesmo tempo e 60 por minuto por conta: cabem dois aparelhos);
   - nunca mais de um pedido por trajeto a cada 20 s (nem pelo botão);
-  - resultado incompleto: tenta de novo assim que os 20 s permitem;
+  - resultado incompleto: tenta de novo assim que os 20 s permitem; se veio sem nenhuma opção, não
+    apaga as opções que já estavam na tela e no aparelho;
+  - servidor ocupado: respeita o `Retry-After`, até pelo botão; sozinho, espera 30 s (ou mais, se ele pedir)
+    e um pouco mais, para os aparelhos não voltarem todos juntos;
   - o último resultado de cada trajeto fica guardado no aparelho e é o que aparece sem rede.
 */
 import { useEffect, useMemo } from "preact/hooks";
@@ -24,6 +27,11 @@ export const AUTO_REFRESH_MS = 30_000;
 export const MIN_INTERVAL_MS = 20_000;
 export const MAX_PARALLEL = 5;
 export const MAX_PER_MINUTE = 30;
+/** Até quanto a mais se espera, sorteado, depois de um "ocupado". */
+export const BUSY_JITTER_MS = 5_000;
+/** Um `Retry-After` maior que isto conta como este valor. */
+const MAX_RETRY_AFTER_MS = 5 * 60_000;
+const BUSY_MESSAGE = "Os horários não chegaram completos agora.";
 
 export interface JourneyState {
   data: JourneyResponse | null;
@@ -69,6 +77,8 @@ export interface ControllerDeps {
   now: () => number;
   isOnline: () => boolean;
   isVisible: () => boolean;
+  /** De 0 a 1 (sem chegar a 1). */
+  random: () => number;
 }
 
 const defaultDeps: ControllerDeps = {
@@ -76,6 +86,7 @@ const defaultDeps: ControllerDeps = {
   now: () => Date.now(),
   isOnline: () => (typeof navigator === "undefined" ? true : navigator.onLine),
   isVisible: () => (typeof document === "undefined" ? true : document.visibilityState !== "hidden"),
+  random: () => Math.random(),
 };
 
 export interface ControllerOptions {
@@ -122,6 +133,8 @@ export function createJourneysController(
   /** Quando saíram os pedidos do último minuto. */
   let starts: number[] = [];
   let pumpTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Trajeto que recebeu "ocupado" -> a partir de quando pode tentar, pelo botão e sozinho. */
+  const held = new Map<string, { byHand: number; auto: number }>();
 
   function pump(): void {
     const now = deps.now();
@@ -151,6 +164,8 @@ export function createJourneysController(
     const state = store.get()[journey.id] ?? EMPTY_STATE;
     const now = deps.now();
     if (state.loading) return false;
+    const hold = held.get(journey.id);
+    if (hold && now < (byHand ? hold.byHand : hold.auto)) return false;
     // um resultado incompleto pode ser repetido antes dos 20 s: é a continuação do mesmo pedido
     const retrying = isIncomplete(state) && (byHand || state.incompleteRetries < maxRetries);
     const minimum = retrying ? Math.min(retryMs, MIN_INTERVAL_MS) : MIN_INTERVAL_MS;
@@ -166,7 +181,12 @@ export function createJourneysController(
     patch(journey.id, { lastAttemptAt: deps.now() });
     void deps.fetch(toRequest(journey)).then((result) => {
       active--;
-      if (result.ok) {
+      const previous = store.get()[journey.id]?.data;
+      held.delete(journey.id);
+      if (result.ok && !result.data.completeness.complete && result.data.options.length === 0 && previous && previous.options.length > 0) {
+        // vazio porque faltou consultar algo, não porque não há ônibus: fica o que já se sabia, com a hora dele
+        patch(journey.id, { loading: false, failure: { ok: false, reason: "busy", message: BUSY_MESSAGE } });
+      } else if (result.ok) {
         const receivedAt = deps.now();
         if (persist) saveLastResult(journey.id, result.data, receivedAt);
         patch(journey.id, {
@@ -178,6 +198,14 @@ export function createJourneysController(
           ...(result.data.completeness.complete ? { incompleteRetries: 0 } : {}),
         });
       } else {
+        if (result.reason === "busy") {
+          const retryAfterMs = Math.min((result.retryAfterS ?? 0) * 1000, MAX_RETRY_AFTER_MS);
+          const now = deps.now();
+          held.set(journey.id, {
+            byHand: now + retryAfterMs,
+            auto: now + Math.max(retryAfterMs, AUTO_REFRESH_MS) + deps.random() * BUSY_JITTER_MS,
+          });
+        }
         patch(journey.id, { loading: false, failure: result });
       }
       pump();
@@ -202,7 +230,8 @@ export function createJourneysController(
       const s = store.get()[j.id] ?? EMPTY_STATE;
       if (s.lastAttemptAt === null) return 0;
       if (isIncomplete(s) && s.incompleteRetries >= maxRetries) continue; // já repetiu o que podia: agora só a pedido
-      const wait = (isIncomplete(s) ? retryMs : AUTO_REFRESH_MS) - (now - s.lastAttemptAt);
+      const regular = (isIncomplete(s) ? retryMs : AUTO_REFRESH_MS) - (now - s.lastAttemptAt);
+      const wait = Math.max(regular, (held.get(j.id)?.auto ?? 0) - now);
       delay = Math.min(delay, Math.max(0, wait));
     }
     return delay;

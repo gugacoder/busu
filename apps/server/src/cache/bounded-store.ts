@@ -1,23 +1,46 @@
 import type { CacheEntry, CacheStore } from "./cache-store.ts";
 
-/** Memória com teto: ao passar do limite, sai o que foi guardado há mais tempo. */
-export function createBoundedStore(maxEntries: number): CacheStore & { delete(key: string): void } {
+/**
+ * Memória com teto: ao passar do limite, sai o que foi guardado há mais tempo. Com `maxAgeMs`, cada
+ * entrada é apagada esse tempo depois de guardada, mesmo que ninguém use o cache de novo.
+ */
+export function createBoundedStore(
+  maxEntries: number,
+  options: { maxAgeMs?: number } = {},
+): CacheStore & { delete(key: string): void; readonly size: number } {
+  const { maxAgeMs } = options;
   const map = new Map<string, CacheEntry>();
+  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  function drop(key: string): void {
+    clearTimeout(timers.get(key));
+    timers.delete(key);
+    map.delete(key);
+  }
+
   return {
+    get size() {
+      return map.size;
+    },
     async get(key) {
       return map.get(key);
     },
     async set(key, entry) {
-      map.delete(key);
+      drop(key);
       map.set(key, entry);
+      if (maxAgeMs !== undefined) {
+        const timer = setTimeout(() => drop(key), maxAgeMs);
+        (timer as { unref?: () => void }).unref?.(); // no Node, não segura o processo aberto
+        timers.set(key, timer);
+      }
       while (map.size > maxEntries) {
         const oldest = map.keys().next().value;
         if (oldest === undefined) break;
-        map.delete(oldest);
+        drop(oldest);
       }
     },
     delete(key) {
-      map.delete(key);
+      drop(key);
     },
   };
 }

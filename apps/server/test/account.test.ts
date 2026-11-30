@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createAccountService, parseAccountPut } from "../src/account/route.ts";
 import { createApp } from "../src/app.ts";
-import { createFileDocStore, DISK_BLOCK } from "../src/auth/file-store.ts";
+import { createFileDocStore, DISK_BLOCK, REMEASURE_BEFORE_REFUSAL_MS, REMEASURE_MS } from "../src/auth/file-store.ts";
 import { createAuthService } from "../src/auth/service.ts";
 import { createMemoryDocStore, type DocStore, StorageFullError } from "../src/auth/store.ts";
 import { deleteAccount } from "../src/tools/delete-account.ts";
@@ -204,6 +204,103 @@ describe("armazenamento em disco", () => {
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(4);
     expect(await readdir(dir)).toHaveLength(4);
     await expect(open().write("account-nova", {})).rejects.toBeInstanceOf(StorageFullError);
+  });
+});
+
+describe("custo e tamanho das gravações", () => {
+  let dir = "";
+  afterEach(async () => {
+    if (dir) await rm(dir, { recursive: true, force: true });
+    dir = "";
+  });
+
+  it("crescer e encolher não mede a pasta a cada vez, e o total continua certo", async () => {
+    dir = await mkdtemp(join(tmpdir(), "busu-data-"));
+    let t = 0;
+    let measures = 0;
+    const store = createFileDocStore(dir, { maxBytes: 5 * DISK_BLOCK, now: () => t, onMeasure: () => measures++, log: () => undefined });
+    const blocks = (n: number) => ({ x: "y".repeat((n - 1) * DISK_BLOCK + 100) });
+    await store.write("a", blocks(1));
+    for (let i = 0; i < 20; i++) await store.write("b", blocks(i % 2 === 0 ? 3 : 1)); // termina em 1
+    expect(measures).toBe(1);
+    await store.write("b", blocks(4)); // 1 + 4: exatamente no teto
+    await expect(store.write("c", blocks(1))).rejects.toBeInstanceOf(StorageFullError);
+    expect(measures).toBe(1);
+    await store.write("c", blocks(1), { force: true }); // forçada também conta
+    await store.write("b", blocks(3));
+    await expect(store.write("d", blocks(1))).rejects.toBeInstanceOf(StorageFullError);
+    t += REMEASURE_MS;
+    await store.write("b", blocks(2));
+    await store.write("d", blocks(1)); // a medida nova bate com o total: 1 + 2 + 1 + 1
+    expect(measures).toBe(2);
+    await expect(store.write("e", blocks(1))).rejects.toBeInstanceOf(StorageFullError);
+  });
+
+  it("um arquivo apagado à mão devolve o espaço: a pasta é medida de novo antes de recusar", async () => {
+    dir = await mkdtemp(join(tmpdir(), "busu-data-"));
+    let t = 0;
+    const store = createFileDocStore(dir, { maxBytes: 2 * DISK_BLOCK, now: () => t, log: () => undefined });
+    await store.write("a", 1);
+    await store.write("b", 1);
+    await rm(join(dir, "a.json"));
+    await expect(store.write("c", 1)).rejects.toBeInstanceOf(StorageFullError);
+    t += REMEASURE_BEFORE_REFUSAL_MS;
+    await store.write("c", 1);
+    expect((await readdir(dir)).sort()).toEqual(["b.json", "c.json"]);
+  });
+
+  it("stopIds só aceita inteiros seguros e não negativos", () => {
+    const put = (stopIds: unknown[]) => {
+      const j = journey("j1");
+      return parseAccountPut({ baseRev: 0, journeys: [{ ...j, origin: { ...j.origin, stopIds } }], places: [], theme: null }).ok;
+    };
+    expect(put([0, 123, Number.MAX_SAFE_INTEGER])).toBe(true);
+    for (const bad of [1e20, -1, 1.5, "1", null]) expect(put([bad])).toBe(false);
+  });
+
+  it("um corpo que cabe, mas cresce ao ser gravado, recebe 413 e nada muda", async () => {
+    const s = setup();
+    const cookie = await s.login("a@example.com");
+    // cada "1e20" vira "100000000000000000000" no JSON gravado
+    const item = JSON.stringify({ ...journey("j"), nickname: "n".repeat(60), destinationRadiusM: 0 }).replace('"destinationRadiusM":0', '"destinationRadiusM":1e20');
+    const fill = (n: number, lines: number) =>
+      `{"baseRev":0,"places":[],"theme":null,"journeys":[${Array.from({ length: n }, () =>
+        item.replace('["151"]', JSON.stringify(Array.from({ length: lines }, () => "x".repeat(40)))),
+      ).join(",")}]}`;
+    let body = "";
+    for (let n = 1; n <= 50 && !body; n++) {
+      for (let lines = 1; lines <= 200; lines++) {
+        const text = fill(n, lines);
+        if (text.length > ACCOUNT_BODY_LIMIT) break;
+        if (JSON.stringify(JSON.parse(text)).length > ACCOUNT_BODY_LIMIT) {
+          body = text;
+          break;
+        }
+      }
+    }
+    expect(body).not.toBe("");
+    expect(parseAccountPut(JSON.parse(body)).ok).toBe(true);
+    const res = await s.app.request("/api/account", {
+      method: "PUT",
+      headers: { "content-type": "application/json", origin: ORIGIN, cookie },
+      body,
+    });
+    expect(res.status).toBe(413);
+    expect((await s.read(cookie))["rev"]).toBe(0);
+  });
+
+  it("20 gravações por minuto por conta; ler e as outras contas seguem", async () => {
+    const s = setup();
+    const a = await s.login("a@example.com");
+    const b = await s.login("b@example.com");
+    const put = (cookie: string, baseRev: number) =>
+      s.send("PUT", "/api/account", { baseRev, journeys: [], places: [place(`L${baseRev}`)], theme: null }, cookie);
+    for (let i = 0; i < 20; i++) expect((await put(a, i)).status).toBe(200);
+    const limited = await put(a, 20);
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect((await s.read(a))["rev"]).toBe(20);
+    expect((await put(b, 0)).status).toBe(200);
   });
 });
 

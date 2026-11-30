@@ -1,5 +1,6 @@
 /** Dados por conta: leitura e gravação (`/api/account`), com validação e mensagens em português. */
 
+import { ACCOUNT_BODY_LIMIT } from "../body-limit.ts";
 import type { Hono } from "hono";
 import { sha256Hex } from "../auth/crypto.ts";
 import { type DocStore, StorageFullError } from "../auth/store.ts";
@@ -42,7 +43,7 @@ function parseJourney(v: unknown): AccountJourney | null {
     !destination ||
     !Array.isArray(stopIds) ||
     stopIds.length > 100 ||
-    !stopIds.every(isNum) ||
+    !stopIds.every((id) => Number.isSafeInteger(id) && (id as number) >= 0) ||
     !isNum(v["destinationRadiusM"]) ||
     !Array.isArray(myLines) ||
     myLines.length > 200 ||
@@ -97,6 +98,9 @@ interface AccountRecord extends AccountData {
   updatedAt: string | null;
 }
 
+/** O texto recebido cabia no limite, mas o JSON que seria gravado não cabe. */
+export class AccountTooLargeError extends Error {}
+
 export interface AccountService {
   read(email: string): Promise<AccountResponse>;
   /** Grava se `baseRev` é o `rev` atual; senão devolve o estado atual sem mexer. */
@@ -142,6 +146,8 @@ export function createAccountService(store: DocStore, now: () => number = Date.n
           places: data.places,
           theme: data.theme,
         };
+        // um número como 1e20 cresce ao ser escrito: o teto vale também para o que vai ao disco
+        if (new TextEncoder().encode(JSON.stringify(next)).byteLength > ACCOUNT_BODY_LIMIT) throw new AccountTooLargeError();
         await store.write(await accountDocName(email), next);
         return { ok: true, account: next };
       };
@@ -171,6 +177,9 @@ export function registerAccountRoutes(app: Hono, accounts: AccountService): void
     try {
       result = await accounts.write(c.get("accountEmail"), data, baseRev);
     } catch (error) {
+      if (error instanceof AccountTooLargeError) {
+        return c.json<AccountErrorResponse>({ error: "Os dados da conta passaram do tamanho permitido." }, 413);
+      }
       if (!(error instanceof StorageFullError)) throw error;
       return c.json<AccountErrorResponse>(
         { error: "Não há espaço para guardar mais dados agora. O que já estava guardado continua lá." },

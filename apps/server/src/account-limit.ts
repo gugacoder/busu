@@ -16,6 +16,9 @@ export const ACCESS_ACCOUNT_LIMIT: AccountLimitOptions = { perMinute: 20, concur
 /** "Pessoas": cada ação recarrega o resumo e a lista. */
 export const PEOPLE_ACCOUNT_LIMIT: AccountLimitOptions = { perMinute: 90, concurrent: 6 };
 
+/** Gravar os dados da conta: usa a mesma fila de disco que o login. */
+export const ACCOUNT_WRITE_LIMIT: AccountLimitOptions = { perMinute: 20, concurrent: 3 };
+
 export function createAccountLimit(options: AccountLimitOptions): MiddlewareHandler {
   const perMinute = createQuota({ limit: options.perMinute, windowMs: 60_000, now: options.now ?? Date.now });
   /** Só contas com pedido em andamento. */

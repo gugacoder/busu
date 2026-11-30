@@ -2,8 +2,10 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
+import { createBoundedStore } from "../src/cache/bounded-store.ts";
 import type { GeocodeErrorResponse, GeocodeResponse } from "../src/geocode/contract.ts";
 import { parseGeocodeQuery } from "../src/geocode/route.ts";
+import { MAX_RETENTION_MS } from "../src/source/photon/config.ts";
 import { PhotonError } from "../src/source/photon/errors.ts";
 import { createPhotonHttp } from "../src/source/photon/http-client.ts";
 import { mapPhotonSearch } from "../src/source/photon/mappers.ts";
@@ -29,6 +31,51 @@ function fakePhoton(answers: Record<string, unknown>) {
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+describe("por quanto tempo a busca fica guardada", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("some da memória em 1 hora, mesmo sem outra busca; gravar de novo recomeça o prazo", async () => {
+    vi.useFakeTimers();
+    const store = createBoundedStore(2, { maxAgeMs: MAX_RETENTION_MS });
+    await store.set("a", { value: 1, storedAt: 0 });
+    await vi.advanceTimersByTimeAsync(MAX_RETENTION_MS / 2);
+    await store.set("b", { value: 2, storedAt: 0 });
+    await store.set("b", { value: 3, storedAt: 0 });
+    await vi.advanceTimersByTimeAsync(MAX_RETENTION_MS / 2 - 1);
+    expect(store.size).toBe(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect([store.size, await store.get("a")]).toEqual([1, undefined]);
+    await vi.advanceTimersByTimeAsync(MAX_RETENTION_MS / 2);
+    expect(store.size).toBe(0);
+    expect(MAX_RETENTION_MS).toBe(60 * 60_000); // o aviso de privacidade diz 1 hora
+    // o que sai pelo limite de quantidade leva o temporizador junto
+    for (const key of ["a", "b", "c"]) await store.set(key, { value: key, storedAt: 0 });
+    expect(vi.getTimerCount()).toBe(2);
+  });
+
+  it("com a fonte falhando, usa a busca vencida só até 1 hora", async () => {
+    vi.useFakeTimers();
+    let fail = false;
+    const geocoder = createPhotonGeocoder({
+      http: {
+        search: async () => {
+          if (fail) throw new PhotonError("http", "fora do ar");
+          return RUA_HALFELD as never;
+        },
+      },
+    });
+    const fresh = await geocoder.search("Rua Halfeld");
+    expect(fresh.length).toBeGreaterThan(0);
+    fail = true;
+    await vi.advanceTimersByTimeAsync(MAX_RETENTION_MS - 1);
+    expect(await geocoder.search("Rua Halfeld")).toEqual(fresh);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(geocoder.search("Rua Halfeld")).rejects.toBeInstanceOf(PhotonError);
+  });
 });
 
 describe("cliente HTTP do Photon", () => {

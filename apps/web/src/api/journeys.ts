@@ -33,6 +33,8 @@ export interface JourneyFailure {
   reason: JourneyFailureReason;
   status?: number;
   message?: string;
+  /** Ocupado: em quantos segundos o servidor pede para tentar de novo. */
+  retryAfterS?: number;
 }
 
 export type JourneyResult = { ok: true; data: JourneyResponse } | JourneyFailure;
@@ -96,6 +98,8 @@ export async function fetchJourney(
           : undefined;
       const failure: JourneyFailure = { ok: false, reason: res.status === 400 ? "request" : res.status === 429 || res.status === 503 ? "busy" : "server", status: res.status };
       if (message !== undefined) failure.message = message;
+      const retryAfterS = Number(res.headers.get("retry-after") ?? Number.NaN);
+      if (failure.reason === "busy" && Number.isFinite(retryAfterS) && retryAfterS > 0) failure.retryAfterS = retryAfterS;
       return failure;
     }
     if (!looksLikeJourneyResponse(body)) return { ok: false, reason: "server", status: res.status };

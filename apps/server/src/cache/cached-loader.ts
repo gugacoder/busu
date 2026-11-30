@@ -52,8 +52,8 @@ export function createCachedLoader(options: {
   const now = options.now ?? (() => Date.now());
   const slots = createOwnerSlots();
   const flights = new Map<string, Flight>();
-  /** Sobe a cada busca terminada: uma leitura do cache feita no meio disso precisa ser refeita. */
-  let settled = 0;
+  /** Leituras do cache em andamento, por chave: se uma busca da mesma chave gravar no meio, elas são refeitas. */
+  const reading = new Map<string, Set<{ outdated: boolean }>>();
 
   async function readEntry(key: string): Promise<CacheEntry | undefined> {
     try {
@@ -61,6 +61,18 @@ export function createCachedLoader(options: {
     } catch {
       return undefined; // cache ilegível não derruba o pedido
     }
+  }
+
+  /** Lê o cache. `outdated`: uma busca da mesma chave terminou bem durante a leitura. */
+  async function readTracked(key: string): Promise<{ entry: CacheEntry | undefined; outdated: boolean }> {
+    const mark = { outdated: false };
+    const marks = reading.get(key) ?? new Set();
+    marks.add(mark);
+    reading.set(key, marks);
+    const entry = await readEntry(key);
+    marks.delete(mark);
+    if (marks.size === 0) reading.delete(key);
+    return { entry, outdated: mark.outdated };
   }
 
   /** Começa a busca. A vaga da conta (`release`) fica presa até ela terminar, mesmo que o pedido desista. */
@@ -79,10 +91,11 @@ export function createCachedLoader(options: {
         } catch {
           // falha ao guardar não invalida o dado fresco
         }
+        // só quem lia esta chave relê; uma recusa ou falha não gravou nada, então não muda leitura nenhuma
+        for (const mark of reading.get(key) ?? []) mark.outdated = true;
         return { data, fetchedAt, ageMs: 0, stale: false };
       } finally {
         flights.delete(key);
-        settled += 1;
         release?.();
       }
     };
@@ -123,15 +136,15 @@ export function createCachedLoader(options: {
       let release: (() => void) | undefined;
       try {
         for (;;) {
-          const before = settled;
-          entry = await readEntry(key);
+          const read = await readTracked(key);
+          entry = read.entry;
           if (entry) {
             const age = now() - entry.storedAt;
             if (age >= 0 && age < ttlMs) {
               return { data: entry.value as T, fetchedAt: entry.storedAt, ageMs: age, stale: false };
             }
           }
-          if (settled !== before) continue;
+          if (read.outdated) continue;
 
           let flight = flights.get(key);
           if (!flight) {

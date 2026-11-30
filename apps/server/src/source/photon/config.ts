@@ -22,6 +22,9 @@ export const DEFAULT_TIMEOUT_MS = 8_000;
 /** Validade do cache em memória. */
 export const DEFAULT_TTL_MS = 10 * 60 * 1000;
 
+/** Depois disto a busca é apagada da memória, mesmo sem outras buscas. O aviso de privacidade diz este prazo. */
+export const MAX_RETENTION_MS = 60 * 60 * 1000;
+
 /**
  * Quantos resultados pedir ao Photon. Bem mais do que se mostra: uma rua vem em muitos
  * trechos (a Rua Halfeld, em 15), e eles viram uma sugestão só.

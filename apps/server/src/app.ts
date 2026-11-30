@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { registerAccessRoutes } from "./access/route.ts";
 import { type AccountService, registerAccountRoutes } from "./account/route.ts";
-import { ACCESS_ACCOUNT_LIMIT, createAccountLimit, GEOCODE_ACCOUNT_LIMIT, JOURNEYS_ACCOUNT_LIMIT, PEOPLE_ACCOUNT_LIMIT } from "./account-limit.ts";
+import { ACCESS_ACCOUNT_LIMIT, ACCOUNT_WRITE_LIMIT, createAccountLimit, GEOCODE_ACCOUNT_LIMIT, JOURNEYS_ACCOUNT_LIMIT, PEOPLE_ACCOUNT_LIMIT } from "./account-limit.ts";
 import { type AuthRouteOptions, registerAuth } from "./auth/route.ts";
 import { createApiBodyLimit } from "./body-limit.ts";
 import { registerGeocodeRoute } from "./geocode/route.ts";
@@ -44,7 +44,11 @@ export function createApp(options: AppOptions = {}): Hono {
     }
     app.use("/api/people/*", createAccountLimit(PEOPLE_ACCOUNT_LIMIT));
     registerAccessRoutes(app, options.auth.access, options.auth.service);
-    if (options.accounts) registerAccountRoutes(app, options.accounts);
+    if (options.accounts) {
+      const limitWrites = createAccountLimit(ACCOUNT_WRITE_LIMIT);
+      app.use("/api/account", (c, next) => (c.req.method === "PUT" ? limitWrites(c, next) : next()));
+      registerAccountRoutes(app, options.accounts);
+    }
   }
   app.use("/api/journeys", createAccountLimit(JOURNEYS_ACCOUNT_LIMIT));
   app.use("/api/geocode", createAccountLimit(GEOCODE_ACCOUNT_LIMIT));

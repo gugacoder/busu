@@ -16,7 +16,12 @@ import { normalizeEmail } from "./email.ts";
 import { type AuthService, CODE_TTL_MS } from "./service.ts";
 import { StorageFullError } from "./store.ts";
 
-export const SESSION_COOKIE = "busu_session";
+/**
+ * A sessão. Com HTTPS só vale o nome com `__Host-`: outro subdomínio não consegue plantar a sessão dele.
+ * O nome simples é para desenvolvimento por HTTP e nunca é aceito com HTTPS.
+ */
+export const SESSION_COOKIE = "__Host-busu_session";
+export const DEV_SESSION_COOKIE = "busu_session";
 /**
  * O desafio do código: prende o código ao navegador que o pediu. Com HTTPS, o prefixo `__Host-` impede
  * que outro subdomínio plante um; em desenvolvimento por HTTP o navegador recusaria esse nome.
@@ -108,9 +113,12 @@ export function registerAuth(app: Hono, options: AuthRouteOptions): void {
   const secureOf = (c: Context) => options.secureCookie === true || isHttps(c, trustProxy);
   const ipOf = (c: Context) => clientIp(c, { trustProxy, ...(options.remoteAddress ? { remoteAddress: options.remoteAddress } : {}) });
 
+  const sessionCookieOf = (c: Context) => (secureOf(c) ? SESSION_COOKIE : DEV_SESSION_COOKIE);
+  const sessionToken = (c: Context) => getCookie(c, sessionCookieOf(c));
+
   /** `expiresInMs`: quanto falta para a sessão vencer, já com o teto absoluto (o cookie não passa dele). */
   const issueCookie = (c: Context, token: string, expiresInMs: number) =>
-    setCookie(c, SESSION_COOKIE, token, {
+    setCookie(c, sessionCookieOf(c), token, {
       httpOnly: true,
       sameSite: "Lax",
       path: "/",
@@ -118,7 +126,7 @@ export function registerAuth(app: Hono, options: AuthRouteOptions): void {
       // o navegador corta em 400 dias; a validade que conta é a do servidor
       maxAge: Math.max(0, Math.min(Math.floor(expiresInMs / 1000), 400 * 24 * 60 * 60)),
     });
-  const clearCookie = (c: Context) => deleteCookie(c, SESSION_COOKIE, { path: "/", secure: secureOf(c) });
+  const clearCookie = (c: Context) => deleteCookie(c, sessionCookieOf(c), { path: "/", secure: secureOf(c) });
 
   const loginCookieOf = (c: Context) => (secureOf(c) ? LOGIN_COOKIE : DEV_LOGIN_COOKIE);
   const loginCookieOptions = (c: Context) => ({ httpOnly: true, sameSite: "Strict", path: "/", secure: secureOf(c) }) as const;
@@ -143,7 +151,7 @@ export function registerAuth(app: Hono, options: AuthRouteOptions): void {
   app.use("/api/*", async (c, next) => {
     const level = levelFor(c.req.method, c.req.path);
     if (level === "public") return next();
-    const token = getCookie(c, SESSION_COOKIE);
+    const token = sessionToken(c);
     const session = await service.authenticate(token);
     if (!session || !token) return unauthorized(c, token);
     const standing = await access.standing(session.email);
@@ -217,7 +225,7 @@ export function registerAuth(app: Hono, options: AuthRouteOptions): void {
   });
 
   app.get("/api/auth/me", async (c) => {
-    const token = getCookie(c, SESSION_COOKIE);
+    const token = sessionToken(c);
     const session = await service.authenticate(token);
     if (!session || !token) return unauthorized(c, token);
     issueCookie(c, token, session.expiresInMs); // abrir o app renova também a validade do cookie
@@ -228,7 +236,7 @@ export function registerAuth(app: Hono, options: AuthRouteOptions): void {
   });
 
   app.post("/api/auth/logout", async (c) => {
-    await service.logout(getCookie(c, SESSION_COOKIE));
+    await service.logout(sessionToken(c));
     clearCookie(c);
     return c.json({ ok: true });
   });

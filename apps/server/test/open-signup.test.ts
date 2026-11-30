@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app.ts";
 import { mailboxKey, normalizeEmail } from "../src/auth/email.ts";
-import { DEV_LOGIN_COOKIE, LOGIN_COOKIE, SESSION_COOKIE } from "../src/auth/route.ts";
+import { DEV_LOGIN_COOKIE, DEV_SESSION_COOKIE, LOGIN_COOKIE } from "../src/auth/route.ts";
 import { type AuthLimits, CODE_TTL_MS, createAuthService } from "../src/auth/service.ts";
 import { createMemoryDocStore } from "../src/auth/store.ts";
 import { networkKeys } from "../src/network-key.ts";
@@ -209,7 +209,7 @@ describe("código preso ao navegador que o pediu", () => {
     expect(devHeader).toMatch(new RegExp(`^${DEV_LOGIN_COOKIE}=`));
     expect(devHeader).not.toMatch(/Secure/);
     expect((await b.verify(dev.lastCode())).status).toBe(200);
-    expect(b.jar.has(SESSION_COOKIE)).toBe(true);
+    expect(b.jar.has(DEV_SESSION_COOKIE)).toBe(true);
   });
 
 });

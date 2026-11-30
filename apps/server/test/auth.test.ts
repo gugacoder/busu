@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createAccountService } from "../src/account/route.ts";
 import { createApp } from "../src/app.ts";
 import { constantTimeEqual, randomCode, randomToken } from "../src/auth/crypto.ts";
-import { SESSION_COOKIE } from "../src/auth/route.ts";
+import { DEV_SESSION_COOKIE, SESSION_COOKIE } from "../src/auth/route.ts";
 import { describeLoginConfig, loginConfigFromEnv } from "../src/auth/config.ts";
 import {
   type AuthLimits,
@@ -85,7 +85,7 @@ function setup(
 }
 
 function cookieOf(res: Response): string {
-  return cookiesOf(res).find((c) => c.startsWith(`${SESSION_COOKIE}=`)) ?? "";
+  return cookiesOf(res).find((c) => c.startsWith(`${SESSION_COOKIE}=`) || c.startsWith(`${DEV_SESSION_COOKIE}=`)) ?? "";
 }
 
 describe("pedido de código", () => {
@@ -173,7 +173,7 @@ describe("verificação do código", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ email: EMAIL, access: MEMBER_INFO });
     const setCookie = res.headers.get("set-cookie")!;
-    expect(setCookie).toMatch(new RegExp(`^${SESSION_COOKIE}=[A-Za-z0-9_-]{40,};`));
+    expect(setCookie).toMatch(new RegExp(`^${DEV_SESSION_COOKIE}=[A-Za-z0-9_-]{40,};`));
     expect(setCookie).toMatch(/HttpOnly/i);
     expect(setCookie).toMatch(/SameSite=Lax/i);
     expect(setCookie).toMatch(/Path=\//);
@@ -254,7 +254,7 @@ describe("sessão", () => {
   it("me devolve o e-mail com sessão e 401 sem", async () => {
     const s = setup();
     expect((await s.get("/api/auth/me")).status).toBe(401);
-    expect((await s.get("/api/auth/me", `${SESSION_COOKIE}=inventado`)).status).toBe(401);
+    expect((await s.get("/api/auth/me", `${DEV_SESSION_COOKIE}=inventado`)).status).toBe(401);
     const cookie = await s.login();
     const res = await s.get("/api/auth/me", cookie);
     expect(res.status).toBe(200);
@@ -339,7 +339,7 @@ describe("sessão", () => {
     const cookie = await s.login();
     const res = await s.post("/api/auth/logout", {}, { cookie });
     expect(res.status).toBe(200);
-    expect(res.headers.get("set-cookie")).toMatch(new RegExp(`^${SESSION_COOKIE}=;`));
+    expect(res.headers.get("set-cookie")).toMatch(new RegExp(`^${DEV_SESSION_COOKIE}=;`));
     expect((await s.get("/api/auth/me", cookie)).status).toBe(401);
   });
 
@@ -359,6 +359,26 @@ describe("sessão", () => {
     await proxied.post("/api/auth/request", { email: EMAIL }, { "x-forwarded-proto": "https" });
     const c = await proxied.post("/api/auth/verify", { email: EMAIL, code: proxied.lastCode() }, { "x-forwarded-proto": "https" });
     expect(c.headers.get("set-cookie")).toMatch(/Secure/i);
+  });
+
+  it("em produção, a sessão usa __Host- e o nome simples não vale; sair apaga o cookie certo", async () => {
+    const s = setup({ secureCookie: true });
+    await s.post("/api/auth/request", { email: EMAIL });
+    const res = await s.post("/api/auth/verify", { email: EMAIL, code: s.lastCode() });
+    const header = res.headers.getSetCookie().find((h) => h.startsWith(`${SESSION_COOKIE}=`))!;
+    for (const part of ["HttpOnly", "Secure", "SameSite=Lax", "Path=/"]) expect(header.split("; ")).toContain(part);
+    expect(header).not.toMatch(/Domain=/i);
+    const cookie = cookieOf(res);
+    const token = cookie.slice(cookie.indexOf("=") + 1);
+    const planted = `${DEV_SESSION_COOKIE}=${token}`;
+    expect((await s.get("/api/auth/me", cookie)).status).toBe(200);
+    expect((await s.get("/api/auth/me", planted)).status).toBe(401);
+    expect((await s.get("/api/account", planted)).status).toBe(401);
+    // um cookie plantado não toma o lugar do verdadeiro
+    expect((await s.get("/api/auth/me", `${DEV_SESSION_COOKIE}=outro; ${cookie}`)).status).toBe(200);
+    const out = await s.post("/api/auth/logout", {}, { cookie });
+    expect(out.headers.getSetCookie().some((h) => h.startsWith(`${SESSION_COOKIE}=;`) && h.includes("Secure"))).toBe(true);
+    expect((await s.get("/api/auth/me", cookie)).status).toBe(401);
   });
 
   it("em produção (secureCookie), Secure sempre, sem depender de X-Forwarded-Proto", async () => {

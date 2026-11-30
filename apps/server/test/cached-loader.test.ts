@@ -15,6 +15,83 @@ function setup() {
   return { clock, cache, loaderOf, calls: () => calls };
 }
 
+describe("releituras do cache", () => {
+  /** Uma memória em que cada leitura demora uma volta, e conta quantas houve. */
+  function slowStore() {
+    const inner = createMemoryStore();
+    const state = { reads: 0 };
+    return {
+      state,
+      store: {
+        async get(key: string) {
+          state.reads++;
+          const entry = await inner.get(key);
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          return entry;
+        },
+        set: (key: string, entry: { value: unknown; storedAt: number }) => inner.set(key, entry),
+      },
+    };
+  }
+
+  it("recusas de outras chaves não fazem ninguém reler: o custo por chave não cresce com as contas", async () => {
+    const perKey = async (owners: number) => {
+      const { store, state } = slowStore();
+      const cache = createCachedLoader({ store });
+      const keys = 10;
+      await Promise.all(
+        Array.from({ length: owners }, (_, o) =>
+          Promise.allSettled(
+            Array.from({ length: keys }, (_, k) =>
+              cache.load(`${o}-${k}`, 1000, () => Promise.reject(new Error("recusada")), { owner: `conta${o}` }),
+            ),
+          ),
+        ),
+      );
+      return state.reads / (owners * keys);
+    };
+    expect(await perKey(1)).toBeLessThanOrEqual(2);
+    expect(await perKey(20)).toBeLessThanOrEqual(2);
+  });
+
+  it("quem lia a chave enquanto a busca dela gravava relê e não busca de novo", async () => {
+    const inner = createMemoryStore();
+    let holdNext = false;
+    let letGo = () => {};
+    const cache = createCachedLoader({
+      store: {
+        async get(key) {
+          const entry = await inner.get(key); // lê o valor antigo e só devolve depois
+          if (holdNext) {
+            holdNext = false;
+            await new Promise<void>((resolve) => (letGo = resolve));
+          }
+          return entry;
+        },
+        set: (key, entry) => inner.set(key, entry),
+      },
+    });
+    let calls = 0;
+    let finish = () => {};
+    const loader = async () => {
+      calls++;
+      await new Promise<void>((resolve) => (finish = resolve));
+      return "novo";
+    };
+    const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const first = cache.load("k", 60_000, loader);
+    await turn();
+    holdNext = true;
+    const second = cache.load("k", 60_000, loader);
+    await turn();
+    finish();
+    expect((await first).data).toBe("novo");
+    letGo();
+    expect((await second).data).toBe("novo");
+    expect(calls).toBe(1);
+  });
+});
+
 describe("cache em duas camadas", () => {
   it("cache curto (20 s): vale até 20 s e depois busca de novo", async () => {
     const { clock, cache, loaderOf, calls } = setup();
