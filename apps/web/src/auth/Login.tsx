@@ -5,6 +5,7 @@
 */
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button } from "../components/controls.tsx";
+import { PrivacyNotice } from "./Privacy.tsx";
 import { requestLoginCode, verifyLoginCode } from "./session.ts";
 
 /** O mesmo intervalo que o servidor exige entre dois pedidos para o mesmo e-mail. */
@@ -250,6 +251,7 @@ export function LoginScreen({ expired = false, onSignedIn }: { expired?: boolean
             <p class="login-note">Não chegou? Confira a caixa de spam antes de pedir outro.</p>
           </form>
         )}
+        <PrivacyNotice />
       </div>
     </main>
   );

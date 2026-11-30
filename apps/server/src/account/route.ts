@@ -103,14 +103,18 @@ export interface AccountService {
   write(email: string, data: AccountData, baseRev: number): Promise<{ ok: boolean; account: AccountResponse }>;
 }
 
+/** O nome do documento de uma conta. */
+export async function accountDocName(email: string): Promise<string> {
+  return `account-${(await sha256Hex(email)).slice(0, 32)}`;
+}
+
 /** Um documento por conta; o nome do arquivo sai do hash do e-mail (o endereço não vira nome de arquivo). */
 export function createAccountService(store: DocStore, now: () => number = Date.now): AccountService {
-  const docName = async (email: string) => `account-${(await sha256Hex(email)).slice(0, 32)}`;
   // ler, conferir o rev e gravar é uma coisa só: um de cada vez
   let chain: Promise<unknown> = Promise.resolve();
 
   async function read(email: string): Promise<AccountRecord> {
-    const doc = (await store.read(await docName(email))) as Partial<AccountRecord> | undefined;
+    const doc = (await store.read(await accountDocName(email))) as Partial<AccountRecord> | undefined;
     if (!doc || doc.email !== email || !Number.isInteger(doc.rev)) {
       return { email, rev: 0, updatedAt: null, journeys: [], places: [], theme: null };
     }
@@ -138,7 +142,7 @@ export function createAccountService(store: DocStore, now: () => number = Date.n
           places: data.places,
           theme: data.theme,
         };
-        await store.write(await docName(email), next);
+        await store.write(await accountDocName(email), next);
         return { ok: true, account: next };
       };
       const result = chain.then(run, run);

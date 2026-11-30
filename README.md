@@ -58,6 +58,7 @@ Ao abrir sem sessão, o app mostra a tela de entrada: e-mail, depois o código d
 - **Dados por conta:** `GET` e `PUT /api/account` guardam trajetos, lugares guardados e tema (contrato em `apps/server/src/account/contract.ts`), um arquivo JSON por conta em `DATA_DIR`, com escrita atômica. No app, o servidor é a verdade e o `localStorage` é a cópia para abrir sem rede; no primeiro login num aparelho, o que já estava no `localStorage` sobe para a conta, juntado sem duplicar (`apps/web/src/account/sync.ts`).
 
 - **Teto dos dados:** quando `DATA_DIR` chega a `DATA_DIR_MAX_MB`, uma gravação que aumentaria o uso recebe 507 e nada muda; ler e reduzir continuam funcionando. As sessões contam no total, mas nunca são recusadas. O registro avisa a partir de 80% e quando há recusa (no máximo uma linha por hora de cada).
+- **Privacidade:** a tela de entrada e os Ajustes mostram o contato para excluir a conta (`apps/web/src/auth/Privacy.tsx`). A exclusão é manual: ver `deploy/README.md`. Se mudar o que o app guarda ou manda para fora, mude esse texto também.
 
 ### Limites das fontes externas (Mobilibus e Photon)
 

@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -7,6 +7,7 @@ import { createApp } from "../src/app.ts";
 import { createFileDocStore, DISK_BLOCK } from "../src/auth/file-store.ts";
 import { createAuthService } from "../src/auth/service.ts";
 import { createMemoryDocStore, type DocStore, StorageFullError } from "../src/auth/store.ts";
+import { deleteAccount } from "../src/tools/delete-account.ts";
 import { ACCOUNT_BODY_LIMIT } from "../src/body-limit.ts";
 import { cookiesOf } from "./helpers.ts";
 
@@ -203,6 +204,32 @@ describe("armazenamento em disco", () => {
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(4);
     expect(await readdir(dir)).toHaveLength(4);
     await expect(open().write("account-nova", {})).rejects.toBeInstanceOf(StorageFullError);
+  });
+});
+
+describe("exclusão manual de uma conta", () => {
+  it("com o servidor parado: somem o arquivo e as sessões dela; as outras contas seguem iguais", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "busu-data-"));
+    try {
+      const s = setup(createFileDocStore(dir));
+      const gone = await s.login("a@example.com");
+      const kept = await s.login("b@example.com");
+      for (const cookie of [gone, kept]) {
+        await s.send("PUT", "/api/account", { baseRev: 0, journeys: [], places: [place("Casa")], theme: null }, cookie);
+      }
+      await writeFile(join(dir, "sessions.json.1.2.tmp"), "resto");
+      expect(await deleteAccount(dir, " A@example.com ")).toEqual({ files: 2, sessions: 1 });
+      expect(await deleteAccount(dir, "a@example.com")).toEqual({ files: 0, sessions: 0 });
+      const files = await Promise.all((await readdir(dir)).map((name) => readFile(join(dir, name), "utf8")));
+      expect(files).toHaveLength(2);
+      expect(files.join("")).not.toContain("a@example.com");
+
+      const again = setup(createFileDocStore(dir)); // o servidor sobe de novo
+      expect(await again.read(gone)).toEqual({ error: "Entre para continuar." });
+      expect((await again.read(kept))["places"]).toEqual([place("Casa")]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

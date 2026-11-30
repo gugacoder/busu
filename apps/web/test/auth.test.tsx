@@ -6,6 +6,7 @@ import { getJson } from "../src/api/places.ts";
 import { App } from "../src/app.tsx";
 import { AuthGate } from "../src/auth/Gate.tsx";
 import { waitText } from "../src/auth/Login.tsx";
+import { CONTACT_EMAIL } from "../src/auth/Privacy.tsx";
 import { sessionStore } from "../src/auth/session.ts";
 import { readJourneys, type SavedJourney, saveJourneys } from "../src/journeys/saved.ts";
 import { readSavedPlaces, savePlace } from "../src/places/saved-places.ts";
@@ -260,6 +261,44 @@ describe("tela de entrada", () => {
     server.offline = false;
     fireEvent.click(screen.getByRole("button", { name: "Enviar código" }));
     await screen.findByRole("heading", { name: "Digite o código" });
+  });
+});
+
+describe("privacidade e contato", () => {
+  const contact = () => screen.getByRole("link", { name: CONTACT_EMAIL });
+
+  it("aparecem antes do login, nos dois passos, e o detalhe abre ali mesmo", async () => {
+    fakeAccountServer();
+    render(
+      <AuthGate>
+        <App />
+      </AuthGate>,
+    );
+    await screen.findByRole("heading", { name: "Entrar" });
+    for (const step of [1, 2]) {
+      if (step === 2) await typeEmailAndSend();
+      const notice = screen.getByRole("region", { name: "Privacidade" });
+      expect(notice.textContent).toMatch(/guarda seu e-mail, trajetos, lugares e tema/);
+      expect(contact().getAttribute("href")).toBe(`mailto:${CONTACT_EMAIL}`);
+      expect(notice.querySelector("summary")!.textContent).toBe("Saiba mais");
+    }
+    const details = document.querySelector<HTMLDetailsElement>(".privacy details")!;
+    expect(details.open).toBe(false);
+    for (const name of ["Hostinger", "Photon", "Mobilibus", "OpenStreetMap"]) expect(details.textContent).toContain(name);
+    expect(sessionStore.get().status).toBe("out");
+  });
+
+  it("nos Ajustes, o contato fica junto do Sair", async () => {
+    fakeAccountServer({ session: true });
+    navigate("/ajustes", { replace: true });
+    render(
+      <AuthGate>
+        <App />
+      </AuthGate>,
+    );
+    const section = (await screen.findByRole("button", { name: "Sair" })).closest("section")!;
+    expect(section.contains(contact())).toBe(true);
+    expect(contact().getAttribute("href")).toBe(`mailto:${CONTACT_EMAIL}`);
   });
 });
 

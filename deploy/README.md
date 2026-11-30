@@ -61,6 +61,23 @@ Two folders, two different kinds of data:
 - `deploy/data/` (mounted at `/data/cache`, variable `CACHE_DIR`): the disk cache of Mobilibus answers. It is regenerable; deleting it only makes the first requests slower. Back it up only if you want to avoid re-downloading.
 - `deploy/accounts/` (mounted at `/data/accounts`, variable `DATA_DIR`): `sessions.json` (hashes of the session tokens, never the tokens) and one `account-<hash>.json` per account (saved journeys, saved places, theme, and the e-mail). **Not regenerable: back it up.** Deleting `sessions.json` signs everyone out; deleting an account file erases what that person saved.
 
+## Delete an account
+
+People ask through the contact shown in the app. There is no delete route. First confirm the request came from the account's own address, for example by replying to it and waiting for the answer; the sender of an e-mail can be forged. The server keeps sessions in memory and would write the old ones back, so **it must be stopped**. Other people stay signed in, but pending sign-in codes are lost and the app is down for a few seconds.
+
+```sh
+cd busu/deploy
+docker compose stop busu
+docker compose run --rm --no-deps busu sh -c 'cd /app/apps/server && exec node src/tools/delete-account.ts "$1"' sh person@example.com
+docker compose up -d busu        # run this even if the command above failed
+```
+
+The command removes that account's `account-<hash>.json`, its entries in `sessions.json` and leftover temporary files, and prints how many it removed (`apagados: 1 arquivo(s) e 2 sessão(ões)`). Use the exact address the person signs in with: `person@` and `person+tag@` are different accounts. If it prints 0 and 0, check the address. If `sessions.json` is damaged, it stops before deleting anything.
+
+- **Backups** still hold the account. Delete it from them too (run the same command with `DATA_DIR` set to a restored copy), or keep a record of the request and repeat the deletion after every restore.
+- The app log, Traefik's access log, the mailbox that sends the codes (if it keeps sent mail) and the outside services are not touched; check them separately.
+- The person's devices keep a local copy. Ask them to choose "Sair" on every device **before** the deletion. Afterwards, the app still offers to sign in: a new sign-in creates a new account, and a device with changes it had not sent yet may upload its copy to it.
+
 ## Before opening sign-up: check the topology
 
 The limits depend on the app seeing each visitor's real IP. If everyone arrives as the Docker gateway, the whole app gets **6 sign-in codes per hour**. Docker often hides the real address for IPv6 only, so test IPv4 and IPv6 separately. The app does not log IPs; use Traefik's access log (`--accesslog=true`; its `ClientHost` is the address Traefik passes on), and turn it off again if you do not want to keep visitors' IPs.

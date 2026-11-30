@@ -148,6 +148,37 @@
   line-height: 1.2;
 }
 
+/* aviso de privacidade, depois das ações */
+.privacy {
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text2);
+}
+.privacy details > * + * {
+  margin-top: 6px;
+}
+.privacy summary {
+  min-height: var(--tap);
+  padding: 12px 0;
+  color: var(--text);
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.privacy h2 {
+  font-size: 14px;
+  color: var(--text);
+}
+.privacy ul {
+  padding-left: 18px;
+}
+.contact {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
 /* conta, na tela de Ajustes: o "Sair" é discreto, do tamanho do texto, à esquerda */
 .setting .btn.inline {
   align-self: flex-start;
@@ -195,7 +226,8 @@
   }
   .login-field span,
   .login-error,
-  .login-note {
+  .login-note,
+  .privacy {
     font-size: 17px;
   }
   .login-field input {

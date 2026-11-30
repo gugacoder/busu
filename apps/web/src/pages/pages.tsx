@@ -1,5 +1,6 @@
 import { useState } from "preact/hooks";
 import { signOut } from "../auth/Gate.tsx";
+import { DeleteAccountContact } from "../auth/Privacy.tsx";
 import { useSession } from "../auth/session.ts";
 import { BackIcon } from "../components/icons.tsx";
 import { Button, Segmented } from "../components/controls.tsx";
@@ -86,6 +87,9 @@ function AccountSection({ email, offline }: { email: string; offline: boolean })
       >
         {busy ? "Saindo…" : "Sair"}
       </Button>
+      <p>
+        <DeleteAccountContact />
+      </p>
     </section>
   );
 }
