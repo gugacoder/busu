@@ -3,10 +3,10 @@
  *   1. GET  {base}/api/v1/me                           descobre as caixas da chave (uma vez, com cache)
  *   2. POST {base}/api/v1/mailboxes/{resourceId}/send  envia; sucesso é 204 sem corpo
  * A caixa usada é a de endereço igual a MAIL_FROM; se a chave não a tem, é erro (nunca "a primeira da lista").
- * O registro leva só o status e o destinatário mascarado: nunca a chave, nunca o código.
+ * O registro leva só o status e o destinatário mascarado: nunca a chave, o código ou o texto.
  */
 
-import { loginCodeMessage, type Mailer, maskEmail } from "./mailer.ts";
+import { loginCodeMessage, type Mailer, type MailMessage, maskEmail } from "./mailer.ts";
 
 export const DEFAULT_MAIL_API_BASE = "https://api.mail.hostinger.com";
 export const MAIL_TIMEOUT_MS = 10_000;
@@ -23,8 +23,7 @@ export interface HostingerMailerOptions {
 }
 
 /** O corpo do pedido de envio: o único lugar a mexer se o contrato mudar. */
-export function buildSendBody(to: string, code: string): Record<string, unknown> {
-  const { subject, text } = loginCodeMessage(code);
+export function buildSendBody(to: string, { subject, text }: MailMessage): Record<string, unknown> {
   return { to: [to], subject, text, displayName: MAIL_DISPLAY_NAME };
 }
 
@@ -60,21 +59,24 @@ export function createHostingerMailer(options: HostingerMailerOptions): Mailer {
     return String(id);
   }
 
+  async function send(kind: string, email: string, message: MailMessage): Promise<void> {
+    // descobre a caixa na primeira vez; se falhar, a próxima tentativa procura de novo
+    mailbox ??= findMailbox().catch((error: unknown) => {
+      mailbox = null;
+      throw error;
+    });
+    const resourceId = await mailbox;
+    const res = await call(`${base}/api/v1/mailboxes/${encodeURIComponent(resourceId)}/send`, {
+      method: "POST",
+      headers: { ...auth, "content-type": "application/json" },
+      body: JSON.stringify(buildSendBody(email, message)),
+    });
+    log(`${kind}: status ${res.status} para ${maskEmail(email)}`);
+    if (res.status !== 204) throw new Error(`o serviço de e-mail recusou o envio (status ${res.status})`);
+  }
+
   return {
-    async sendLoginCode(email, code) {
-      // descobre a caixa na primeira vez; se falhar, a próxima tentativa procura de novo
-      mailbox ??= findMailbox().catch((error: unknown) => {
-        mailbox = null;
-        throw error;
-      });
-      const resourceId = await mailbox;
-      const res = await call(`${base}/api/v1/mailboxes/${encodeURIComponent(resourceId)}/send`, {
-        method: "POST",
-        headers: { ...auth, "content-type": "application/json" },
-        body: JSON.stringify(buildSendBody(email, code)),
-      });
-      log(`e-mail de login: status ${res.status} para ${maskEmail(email)}`);
-      if (res.status !== 204) throw new Error(`o serviço de e-mail recusou o envio (status ${res.status})`);
-    },
+    sendLoginCode: (email, code) => send("e-mail de login", email, loginCodeMessage(code)),
+    sendNotice: (email, message) => send("aviso por e-mail", email, message),
   };
 }

@@ -134,7 +134,7 @@ describe("envio pela Hostinger Mail API (servidor falso)", () => {
 describe("peças do e-mail", () => {
   it("o corpo do envio sai de um lugar só", () => {
     const { subject, text } = loginCodeMessage("654321");
-    expect(buildSendBody("a@example.com", "654321")).toEqual({ to: ["a@example.com"], subject, text, displayName: "Busu" });
+    expect(buildSendBody("a@example.com", { subject, text })).toEqual({ to: ["a@example.com"], subject, text, displayName: "Busu" });
   });
 
   it("mascara o destinatário", () => {

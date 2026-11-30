@@ -1,4 +1,4 @@
-/** Cadastro aberto: código preso ao navegador, cotas de envio e validação do e-mail. */
+/** Pedido de código: código preso ao navegador, cotas de envio e validação do e-mail. */
 
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app.ts";
@@ -8,7 +8,7 @@ import { type AuthLimits, CODE_TTL_MS, createAuthService } from "../src/auth/ser
 import { createMemoryDocStore } from "../src/auth/store.ts";
 import { networkKeys } from "../src/network-key.ts";
 import { createQuota } from "../src/quota.ts";
-import { cookiesOf } from "./helpers.ts";
+import { cookiesOf, everyoneIn } from "./helpers.ts";
 
 const ORIGIN = "http://localhost";
 const EMAIL = "teste@example.com";
@@ -16,7 +16,7 @@ const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
-function setup(opts: { allowed?: string[]; secureCookie?: boolean; limits?: Partial<AuthLimits> } = {}) {
+function setup(opts: { secureCookie?: boolean; limits?: Partial<AuthLimits> } = {}) {
   const clock = { t: 1_700_000_000_000 };
   const sent: { email: string; code: string }[] = [];
   const logs: string[] = [];
@@ -28,13 +28,12 @@ function setup(opts: { allowed?: string[]; secureCookie?: boolean; limits?: Part
         sent.push({ email, code });
       },
     },
-    allowedEmails: opts.allowed ?? [],
     now: () => clock.t,
     log: (line) => logs.push(line),
     ...(opts.limits ? { limits: opts.limits } : {}),
   });
   const app = createApp({
-    auth: { service, secureCookie: opts.secureCookie === true, remoteAddress: (c) => c.req.header("x-test-ip") },
+    auth: { service, access: everyoneIn, secureCookie: opts.secureCookie === true, remoteAddress: (c) => c.req.header("x-test-ip") },
   });
 
   /** Um navegador: um IP e os seus cookies. */
@@ -175,15 +174,16 @@ describe("código preso ao navegador que o pediu", () => {
     const a = s.browser(ipOf(1));
     await a.ask();
     const code = s.lastCode();
+    const mine = a.jar.get(DEV_LOGIN_COOKIE);
     const limited = await a.ask();
     expect(limited.status).toBe(429);
-    expect(limited.headers.getSetCookie()).toEqual([]);
+    expect(cookiesOf(limited)).toEqual([`${DEV_LOGIN_COOKIE}=${mine}`]); // renova o mesmo valor
     const late = s.browser(ipOf(2));
     await late.ask();
     const lateCode = s.lastCode();
     const exhausted = await a.ask();
     expect(exhausted.status).toBe(503);
-    expect(exhausted.headers.getSetCookie()).toEqual([]);
+    expect(cookiesOf(exhausted)).toEqual([`${DEV_LOGIN_COOKIE}=${mine}`]);
     expect((await a.verify(code)).status).toBe(200);
     s.clock.t += CODE_TTL_MS;
     expect((await late.verify(lateCode)).status).toBe(400);
@@ -212,31 +212,6 @@ describe("código preso ao navegador que o pediu", () => {
     expect(b.jar.has(SESSION_COOKIE)).toBe(true);
   });
 
-  it("modo lista: dentro e fora dela, as mesmas respostas, cookies e limites", async () => {
-    const s = setup({ allowed: ["dona@example.com"], limits: { requestsPerNet: 100 } });
-    const run = async (email: string, ip: string) => {
-      const b = s.browser(ip);
-      const seen: unknown[] = [];
-      const note = async (res: Response) => {
-        const cookies = res.headers.getSetCookie().map((h) => h.replace(/=[A-Za-z0-9_-]{43};/, "=X;"));
-        seen.push([res.status, await res.text(), cookies, res.headers.get("retry-after")]);
-      };
-      for (let i = 0; i < 5; i++) {
-        await note(await b.ask(email));
-        await note(await b.ask(email));
-        for (let j = 0; j < 4; j++) await note(await b.verify("000000", email));
-        s.clock.t += MIN;
-      }
-      return seen;
-    };
-    const start = s.clock.t;
-    const inside = await run("dona@example.com", ipOf(1));
-    s.clock.t = start; // os mesmos instantes, outra rede e outra caixa
-    const outside = await run("outra@example.com", ipOf(2));
-    expect(outside).toEqual(inside);
-    expect(inside.map((x) => (x as [number])[0])).toContain(429);
-    expect(new Set(s.sent.map((m) => m.email))).toEqual(new Set(["dona@example.com"]));
-  });
 });
 
 describe("cotas por rede e total", () => {
@@ -330,7 +305,7 @@ describe("cotas por rede e total", () => {
     expect(s.sent).toHaveLength(5);
   });
 
-  it("total esgotado, cadastro aberto: com conta, sem conta ou já com cota gasta, a resposta é idêntica", async () => {
+  it("total esgotado, com conta, sem conta ou já com cota gasta, a resposta é idêntica", async () => {
     const s = setup({ limits: { codesPerHour: 1 } });
     const a = s.browser(ipOf(1));
     await a.ask();
@@ -338,8 +313,9 @@ describe("cotas por rede e total", () => {
     const answers = [];
     for (const [ip, email] of [[ipOf(1), EMAIL], [ipOf(2), EMAIL], [ipOf(3), "nova@example.com"]] as const) {
       const res = await s.browser(ip).ask(email);
-      answers.push([res.status, await res.text(), [...res.headers]]);
-      expect(res.headers.getSetCookie()).toEqual([]);
+      const headers = [...res.headers].map(([name, value]) => [name, value.replace(/=[A-Za-z0-9_-]{43};/, "=X;")]);
+      answers.push([res.status, await res.text(), headers]);
+      expect(cookiesOf(res)).toHaveLength(1);
     }
     expect(answers[0]![0]).toBe(503);
     expect(answers[0]![1]).toContain("Não conseguimos enviar códigos agora. Tente mais tarde.");
@@ -347,18 +323,6 @@ describe("cotas por rede e total", () => {
     expect(answers[2]).toEqual(answers[0]);
   });
 
-  it("total esgotado com lista: todos recebem ok, e quem está fora não gasta o total", async () => {
-    const s = setup({ allowed: ["a@example.com", "b@example.com"], limits: { codesPerHour: 1 } });
-    expect((await s.browser(ipOf(1)).ask("fora@example.com")).status).toBe(200);
-    expect((await s.browser(ipOf(2)).ask("a@example.com")).status).toBe(200);
-    const inside = await s.browser(ipOf(3)).ask("b@example.com");
-    const outside = await s.browser(ipOf(4)).ask("fora2@example.com");
-    expect([inside.status, outside.status]).toEqual([200, 200]);
-    expect(await outside.text()).toBe(await inside.text());
-    expect(inside.headers.getSetCookie()).toHaveLength(1);
-    expect(outside.headers.getSetCookie()).toHaveLength(1);
-    expect(s.sent.map((m) => m.email)).toEqual(["a@example.com"]);
-  });
 });
 
 describe("cotas por caixa e endereços aceitos", () => {
@@ -433,11 +397,11 @@ describe("cotas por caixa e endereços aceitos", () => {
     const a = s.browser(ipOf(1));
     await a.ask("a@example.com");
     expect((await a.ask("a+x@example.com")).status).toBe(429);
-    expect(await (await a.verify(s.lastCode(), "a@example.com")).json()).toEqual({ email: "a@example.com" });
+    expect(await (await a.verify(s.lastCode(), "a@example.com")).json()).toMatchObject({ email: "a@example.com" });
     const b = s.browser(ipOf(2));
     await b.ask("a+x@example.com");
     expect((await b.verify(s.lastCode(), "a@example.com")).status).toBe(400);
-    expect(await (await b.verify(s.lastCode(), "a+x@example.com")).json()).toEqual({ email: "a+x@example.com" });
+    expect(await (await b.verify(s.lastCode(), "a+x@example.com")).json()).toMatchObject({ email: "a+x@example.com" });
   });
 });
 

@@ -7,7 +7,7 @@ import { createApp } from "../src/app.ts";
 import { createAuthService } from "../src/auth/service.ts";
 import { createMemoryDocStore } from "../src/auth/store.ts";
 import { ACCOUNT_BODY_LIMIT, AUTH_BODY_LIMIT, DEFAULT_BODY_LIMIT } from "../src/body-limit.ts";
-import { cookiesOf } from "./helpers.ts";
+import { cookiesOf, everyoneIn } from "./helpers.ts";
 
 const ORIGIN = "http://localhost";
 
@@ -23,7 +23,7 @@ function setup() {
     },
     log: () => undefined,
   });
-  const app = createApp({ auth: { service, remoteAddress: () => "10.0.0.1" }, accounts: createAccountService(store) });
+  const app = createApp({ auth: { service, access: everyoneIn, remoteAddress: () => "10.0.0.1" }, accounts: createAccountService(store) });
   const send = (method: string, path: string, body: string, headers: Record<string, string> = {}) =>
     app.request(path, { method, headers: { "content-type": "application/json", origin: ORIGIN, ...headers }, body });
   async function login(): Promise<string> {

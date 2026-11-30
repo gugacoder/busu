@@ -10,13 +10,12 @@ import {
   createAuthService,
   DEFAULT_SESSION_MAX_MS,
   DEFAULT_SESSION_TTL_MS,
-  parseAllowedEmails,
   RESEND_WAIT_MS,
 } from "../src/auth/service.ts";
 import { createMemoryDocStore } from "../src/auth/store.ts";
 import { normalizeEmail } from "../src/auth/email.ts";
 import type { Mailer } from "../src/mail/mailer.ts";
-import { cookiesOf } from "./helpers.ts";
+import { cookiesOf, everyoneIn, MEMBER_INFO } from "./helpers.ts";
 
 const ORIGIN = "http://localhost";
 const EMAIL = "teste@example.com";
@@ -25,8 +24,7 @@ const DAY = 24 * 60 * 60_000;
 /** Um app com login, relógio controlado e um "e-mail" que só anota o que enviaria. */
 function setup(
   opts: {
-    allowed?: string[];
-    mailer?: Mailer | null;
+    mailer?: Pick<Mailer, "sendLoginCode"> | null;
     trustProxy?: boolean;
     secureCookie?: boolean;
     sessionTtlMs?: number;
@@ -36,7 +34,7 @@ function setup(
 ) {
   const clock = { t: 1_700_000_000_000 };
   const sent: { email: string; code: string }[] = [];
-  const mailer: Mailer = {
+  const mailer: Pick<Mailer, "sendLoginCode"> = {
     async sendLoginCode(email, code) {
       sent.push({ email, code });
     },
@@ -48,7 +46,6 @@ function setup(
     mailer: opts.mailer === undefined ? mailer : opts.mailer,
     now: () => clock.t,
     log: (line) => logs.push(line),
-    ...(opts.allowed ? { allowedEmails: opts.allowed } : {}),
     ...(opts.sessionTtlMs ? { sessionTtlMs: opts.sessionTtlMs } : {}),
     ...(opts.sessionMaxMs ? { sessionMaxMs: opts.sessionMaxMs } : {}),
     ...(opts.limits ? { limits: opts.limits } : {}),
@@ -56,6 +53,7 @@ function setup(
   const app = createApp({
     auth: {
       service,
+      access: everyoneIn,
       trustProxy: opts.trustProxy === true,
       secureCookie: opts.secureCookie === true,
       remoteAddress: () => "10.0.0.1",
@@ -112,26 +110,8 @@ describe("pedido de código", () => {
     expect(s.sent).toHaveLength(0);
   });
 
-  it("fora da lista: a mesma resposta, e nenhum e-mail sai", async () => {
-    const s = setup({ allowed: ["dona@example.com"] });
-    const inside = await s.post("/api/auth/request", { email: "DONA@example.com" });
-    const outside = await s.post("/api/auth/request", { email: "outra@example.com" });
-    expect(outside.status).toBe(inside.status);
-    expect(await outside.text()).toBe(await inside.text());
-    expect(s.sent.map((m) => m.email)).toEqual(["dona@example.com"]);
-    // e o código "certo" de quem está fora não existe
-    const res = await s.post("/api/auth/verify", { email: "outra@example.com", code: "000000" });
-    expect(res.status).toBe(400);
-  });
-
-  it("lista vazia: qualquer e-mail pode pedir", async () => {
-    const s = setup({ allowed: [] });
-    await s.post("/api/auth/request", { email: "qualquer@example.com" });
-    expect(s.sent).toHaveLength(1);
-  });
-
-  it("espera de 1 minuto entre pedidos do mesmo e-mail (dentro ou fora da lista)", async () => {
-    const s = setup({ allowed: ["dona@example.com"] });
+  it("espera de 1 minuto entre pedidos do mesmo e-mail", async () => {
+    const s = setup();
     for (const email of ["dona@example.com", "outra@example.com"]) {
       expect((await s.post("/api/auth/request", { email })).status).toBe(200);
       const again = await s.post("/api/auth/request", { email });
@@ -140,7 +120,7 @@ describe("pedido de código", () => {
     }
     s.clock.t += RESEND_WAIT_MS;
     expect((await s.post("/api/auth/request", { email: "dona@example.com" })).status).toBe(200);
-    expect(s.sent).toHaveLength(2);
+    expect(s.sent).toHaveLength(3);
   });
 
   it("limite de pedidos por e-mail na janela", async () => {
@@ -191,7 +171,7 @@ describe("verificação do código", () => {
     const code = s.lastCode();
     const res = await s.post("/api/auth/verify", { email: EMAIL, code });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ email: EMAIL });
+    expect(await res.json()).toEqual({ email: EMAIL, access: MEMBER_INFO });
     const setCookie = res.headers.get("set-cookie")!;
     expect(setCookie).toMatch(new RegExp(`^${SESSION_COOKIE}=[A-Za-z0-9_-]{40,};`));
     expect(setCookie).toMatch(/HttpOnly/i);
@@ -278,7 +258,7 @@ describe("sessão", () => {
     const cookie = await s.login();
     const res = await s.get("/api/auth/me", cookie);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ email: EMAIL });
+    expect(await res.json()).toEqual({ email: EMAIL, access: MEMBER_INFO });
     expect(res.headers.get("cache-control")).toBe("no-store");
   });
 
@@ -485,31 +465,49 @@ describe("CSRF: pedido que muda algo precisa vir do próprio app", () => {
 });
 
 describe("configuração do login (variáveis de ambiente)", () => {
-  const PROD = { NODE_ENV: "production" };
+  const PROD = { NODE_ENV: "production", OPERATOR_EMAIL: "operator@example.com", PUBLIC_URL: "https://busu.example.com" };
 
-  it("produção sem lista e sem AUTH_OPEN_SIGNUP: recusa subir, com mensagem clara", () => {
-    for (const list of [undefined, "", " , "]) {
-      const result = loginConfigFromEnv({ ...PROD, AUTH_ALLOWED_EMAILS: list });
-      expect(result.ok).toBe(false);
-      if (!result.ok) {
-        expect(result.error).toMatch(/recuso subir/);
-        expect(result.error).toContain("AUTH_ALLOWED_EMAILS");
-        expect(result.error).toContain("AUTH_OPEN_SIGNUP=1");
-      }
+  const refusal = (env: Record<string, string | undefined>) => {
+    const result = loginConfigFromEnv(env);
+    return result.ok ? "" : result.error;
+  };
+
+  it("produção sem OPERATOR_EMAIL ou sem PUBLIC_URL (ou com uma inválida): recusa subir, com mensagem clara", () => {
+    for (const OPERATOR_EMAIL of [undefined, "", "  ", "sem-arroba", "a@example.com,b@example.com"]) {
+      expect(refusal({ ...PROD, OPERATOR_EMAIL })).toMatch(/recuso subir: OPERATOR_EMAIL/);
     }
-    expect(loginConfigFromEnv({ ...PROD, AUTH_OPEN_SIGNUP: "true" }).ok).toBe(false); // só "1" vale
+    for (const PUBLIC_URL of [undefined, "", "busu", "http://busu.example.com", "https://busu.example.com/x", "https://a:b@busu.example.com", "https://busu.example.com?x=1"]) {
+      expect(refusal({ ...PROD, PUBLIC_URL }), String(PUBLIC_URL)).toMatch(/recuso subir: PUBLIC_URL/);
+    }
+    expect(refusal({ ...PROD, ACCESS_KEY: "curta" })).toMatch(/recuso subir: ACCESS_KEY/);
+    expect(loginConfigFromEnv({ ...PROD, OPERATOR_EMAIL: " Operator@Example.com ", PUBLIC_URL: "https://busu.example.com/" })).toMatchObject({
+      ok: true,
+      config: { operatorEmail: "operator@example.com", publicUrl: "https://busu.example.com", warnings: [] },
+    });
   });
 
-  it("produção com lista, ou com AUTH_OPEN_SIGNUP=1, sobe", () => {
-    const listed = loginConfigFromEnv({ ...PROD, AUTH_ALLOWED_EMAILS: "A@example.com" });
-    expect(listed).toMatchObject({ ok: true, config: { allowedEmails: ["a@example.com"], openSignup: false } });
-    const open = loginConfigFromEnv({ ...PROD, AUTH_OPEN_SIGNUP: "1" });
-    expect(open).toMatchObject({ ok: true, config: { allowedEmails: [], openSignup: true } });
-    if (open.ok) expect(describeLoginConfig(open.config)).toContain("AUTH_OPEN_SIGNUP=1");
+  it("as variáveis antigas são ignoradas, com aviso e sem o conteúdo delas", () => {
+    const old = loginConfigFromEnv({ ...PROD, AUTH_ALLOWED_EMAILS: "pessoa@example.com", AUTH_OPEN_SIGNUP: "1" });
+    expect(old).toMatchObject({ ok: true, config: { operatorEmail: "operator@example.com" } });
+    if (!old.ok) return;
+    expect(old.config.warnings).toHaveLength(2);
+    expect(old.config.warnings.join()).toMatch(/AUTH_ALLOWED_EMAILS.*AUTH_OPEN_SIGNUP/);
+    expect(old.config.warnings.join()).not.toContain("pessoa@");
+    expect(describeLoginConfig(old.config)).not.toContain("@");
   });
 
-  it("fora de produção, lista vazia continua aceita", () => {
-    expect(loginConfigFromEnv({})).toMatchObject({ ok: true, config: { openSignup: true, production: false } });
+  it("fora de produção, sobe sem as duas", () => {
+    expect(loginConfigFromEnv({ PORT: "9999" })).toMatchObject({
+      ok: true,
+      config: { operatorEmail: null, publicUrl: "http://127.0.0.1:9999", production: false },
+    });
+  });
+
+  it("códigos, reserva dos operators e avisos ficam abaixo de 1.000 por dia", () => {
+    expect(loginConfigFromEnv({})).toMatchObject({ ok: true, config: { codesPerDay: 500, noticesPerDay: 200 } });
+    expect(loginConfigFromEnv({ MAIL_MAX_NOTICES_PER_DAY: "439" }).ok).toBe(true); // 500 + 439 + 60 = 999
+    expect(refusal({ MAIL_MAX_NOTICES_PER_DAY: "440" })).toMatch(/1000 ou mais/);
+    expect(refusal({ AUTH_MAX_CODES_PER_DAY: "800" })).toMatch(/1000 ou mais/);
   });
 
   it("o código só vai ao registro com AUTH_DEV_LOG_CODES=1, e nunca em produção", () => {
@@ -517,19 +515,19 @@ describe("configuração do login (variáveis de ambiente)", () => {
     expect(loginConfigFromEnv({})).toMatchObject({ ok: true, config: { delivery: { kind: "none" } } });
     expect(loginConfigFromEnv({ NODE_ENV: "development" })).toMatchObject({ ok: true, config: { delivery: { kind: "none" } } });
     expect(loginConfigFromEnv({ AUTH_DEV_LOG_CODES: "1" })).toMatchObject({ ok: true, config: { delivery: { kind: "log" } } });
-    const prod = loginConfigFromEnv({ ...PROD, AUTH_ALLOWED_EMAILS: "a@example.com", AUTH_DEV_LOG_CODES: "1" });
+    const prod = loginConfigFromEnv({ ...PROD, AUTH_DEV_LOG_CODES: "1" });
     expect(prod.ok).toBe(false);
     if (!prod.ok) expect(prod.error).toContain("AUTH_DEV_LOG_CODES");
     // com chave e caixa, o e-mail vence
     expect(
       loginConfigFromEnv({ AUTH_DEV_LOG_CODES: "1", HOSTINGER_MAIL_API_KEY: "k", MAIL_FROM: "busu@example.com" }),
     ).toMatchObject({ ok: true, config: { delivery: { kind: "hostinger", apiKey: "k", from: "busu@example.com" } } });
-    const none = loginConfigFromEnv({ ...PROD, AUTH_ALLOWED_EMAILS: "a@example.com" });
+    const none = loginConfigFromEnv(PROD);
     if (none.ok) expect(describeLoginConfig(none.config)).toMatch(/LOGIN INDISPONÍVEL/);
   });
 
   it("cookie Secure fixo só em produção", () => {
-    expect(loginConfigFromEnv({ ...PROD, AUTH_OPEN_SIGNUP: "1" })).toMatchObject({ ok: true, config: { secureCookie: true } });
+    expect(loginConfigFromEnv(PROD)).toMatchObject({ ok: true, config: { secureCookie: true } });
     expect(loginConfigFromEnv({})).toMatchObject({ ok: true, config: { secureCookie: false } });
   });
 
@@ -551,11 +549,9 @@ describe("configuração do login (variáveis de ambiente)", () => {
 });
 
 describe("peças", () => {
-  it("normalizeEmail e parseAllowedEmails", () => {
+  it("normalizeEmail", () => {
     expect(normalizeEmail(" A@Example.COM ")).toBe("a@example.com");
     expect(normalizeEmail("a b@example.com")).toBeNull();
-    expect(parseAllowedEmails(" A@example.com, ,b@Example.com ")).toEqual(["a@example.com", "b@example.com"]);
-    expect(parseAllowedEmails(undefined)).toEqual([]);
   });
 
   it("código e token aleatórios; comparação que não depende de onde difere", () => {

@@ -9,7 +9,7 @@ import { createAuthService } from "../src/auth/service.ts";
 import { createMemoryDocStore, type DocStore, StorageFullError } from "../src/auth/store.ts";
 import { deleteAccount } from "../src/tools/delete-account.ts";
 import { ACCOUNT_BODY_LIMIT } from "../src/body-limit.ts";
-import { cookiesOf } from "./helpers.ts";
+import { cookiesOf, everyoneIn } from "./helpers.ts";
 
 const ORIGIN = "http://localhost";
 
@@ -34,7 +34,7 @@ function setup(store: DocStore = createMemoryDocStore()) {
       },
     },
   });
-  const app = createApp({ auth: { service, remoteAddress: () => "10.0.0.1" }, accounts: createAccountService(store) });
+  const app = createApp({ auth: { service, access: everyoneIn, remoteAddress: () => "10.0.0.1" }, accounts: createAccountService(store) });
   const send = (method: string, path: string, body: unknown, cookie?: string) =>
     app.request(path, {
       method,
@@ -218,8 +218,8 @@ describe("exclusão manual de uma conta", () => {
         await s.send("PUT", "/api/account", { baseRev: 0, journeys: [], places: [place("Casa")], theme: null }, cookie);
       }
       await writeFile(join(dir, "sessions.json.1.2.tmp"), "resto");
-      expect(await deleteAccount(dir, " A@example.com ")).toEqual({ files: 2, sessions: 1 });
-      expect(await deleteAccount(dir, "a@example.com")).toEqual({ files: 0, sessions: 0 });
+      expect(await deleteAccount(dir, " A@example.com ")).toEqual({ files: 2, sessions: 1, access: false });
+      expect(await deleteAccount(dir, "a@example.com")).toEqual({ files: 0, sessions: 0, access: false });
       const files = await Promise.all((await readdir(dir)).map((name) => readFile(join(dir, name), "utf8")));
       expect(files).toHaveLength(2);
       expect(files.join("")).not.toContain("a@example.com");

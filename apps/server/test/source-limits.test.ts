@@ -21,7 +21,7 @@ import { createMobilibusHttp } from "../src/source/mobilibus/http-client.ts";
 import { createMobilibusSource } from "../src/source/mobilibus/source.ts";
 import { createPhotonHttp } from "../src/source/photon/http-client.ts";
 import { createPhotonGeocoder } from "../src/source/photon/source.ts";
-import { jsonResponse } from "./helpers.ts";
+import { everyoneIn, jsonResponse } from "./helpers.ts";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -70,7 +70,7 @@ function setup(options: { latencyMs?: number; hang?: boolean; store?: CacheStore
       fetch: (url, init) => answer(new URL(url).searchParams.get("q") ?? "?", { features: [] }, init?.signal),
     }),
   });
-  const app = createApp({ journeys, geocoder, auth: { service: fakeAuth } });
+  const app = createApp({ journeys, geocoder, auth: { service: fakeAuth, access: everyoneIn } });
   const get = async (account: string, path: string) => {
     const startedAt = Date.now();
     const res = await app.request(path, { headers: { cookie: `busu_session=${account}` } });

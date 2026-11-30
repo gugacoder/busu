@@ -3,11 +3,13 @@
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { getConnInfo } from "@hono/node-server/conninfo";
+import { createHash, loadAccessKey } from "./access/key.ts";
+import { createAccessService } from "./access/service.ts";
 import { createAccountService } from "./account/route.ts";
 import { createApp } from "./app.ts";
 import { createFileDocStore } from "./auth/file-store.ts";
 import { describeLoginConfig, loginConfigFromEnv } from "./auth/config.ts";
-import { createAuthService, SESSIONS_DOC } from "./auth/service.ts";
+import { createAuthService, sessionEmails, SESSIONS_DOC } from "./auth/service.ts";
 import { createHostingerMailer } from "./mail/hostinger.ts";
 import { createLogMailer, type Mailer } from "./mail/mailer.ts";
 import { mountStatic } from "./static.ts";
@@ -26,14 +28,15 @@ import {
 } from "./source/mobilibus/index.ts";
 import { createPhotonGeocoder, createPhotonHttp } from "./source/photon/index.ts";
 
-// A configuração do login é conferida antes de tudo: em produção, sem lista de quem entra (e sem
-// AUTH_OPEN_SIGNUP=1) ou com AUTH_DEV_LOG_CODES=1, o servidor recusa subir.
+// A configuração do login é conferida antes de tudo: em produção, sem OPERATOR_EMAIL, sem PUBLIC_URL ou
+// com AUTH_DEV_LOG_CODES=1, o servidor recusa subir.
 const login = loginConfigFromEnv(process.env);
 if (!login.ok) {
   console.error(`busu server: ${login.error}`);
   process.exit(1);
 }
 const loginConfig = login.config;
+for (const line of loginConfig.warnings) console.warn(`busu server: ${line}`);
 
 const port = Number(process.env["PORT"] ?? 8787);
 const hostname = process.env["HOST"] || "127.0.0.1";
@@ -88,10 +91,38 @@ const docs = createFileDocStore(dataDir, {
   // sem gravar as sessões ninguém entraria nem sairia direito: elas contam no total, mas nunca são recusadas
   alwaysWrite: [SESSIONS_DOC],
 });
+
+// Quem entra, a fila, os convites e os operators. Um arquivo estragado ou a chave errada não viram "ninguém
+// recusado, nenhuma vaga ocupada": o servidor recusa subir, sem mexer em nada.
+const access = createAccessService({
+  store: docs,
+  hash: createHash(
+    await loadAccessKey(dataDir, loginConfig.accessKey).catch((error: unknown): never => refuseToStart("a chave do acesso", error)),
+  ),
+  operatorEmail: loginConfig.operatorEmail,
+  publicUrl: loginConfig.publicUrl,
+  mailer,
+  noticesPerDay: loginConfig.noticesPerDay,
+  existingEmails: () => sessionEmails(docs, Date.now(), loginConfig.sessionMaxMs),
+});
+try {
+  await sessionEmails(docs, Date.now()); // lê as sessões já aqui: estragadas, o servidor também não sobe
+  await access.init();
+} catch (error) {
+  refuseToStart("os dados de acesso", error);
+}
+setInterval(() => void access.tick(), 60_000).unref();
+
+function refuseToStart(what: string, error: unknown): never {
+  console.error(`busu server: recuso subir: não consegui ler ${what} em DATA_DIR (${error instanceof Error ? error.message : String(error)})`);
+  process.exit(1);
+}
+
 const auth = createAuthService({
   store: docs,
   mailer,
-  allowedEmails: loginConfig.allowedEmails,
+  admit: (email) => access.admit(email),
+  isOperator: async (email) => ["fixed", "operator"].includes((await access.standing(email)) ?? ""),
   sessionTtlMs: loginConfig.sessionTtlMs,
   sessionMaxMs: loginConfig.sessionMaxMs,
   limits: { codesPerHour: loginConfig.codesPerHour, codesPerDay: loginConfig.codesPerDay },
@@ -103,6 +134,7 @@ const app = createApp({
   geocoder,
   auth: {
     service: auth,
+    access,
     trustProxy,
     secureCookie: loginConfig.secureCookie,
     remoteAddress: (c) => getConnInfo(c).remote.address,

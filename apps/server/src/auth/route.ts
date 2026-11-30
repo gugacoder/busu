@@ -1,6 +1,6 @@
 /**
- * Rotas de login (`/api/auth/*`), a guarda de sessão das outras rotas `/api/*` e a proteção contra
- * pedido forjado de outro site (CSRF). O cookie é `HttpOnly; SameSite=Lax; Path=/`; `Secure` sempre em
+ * Rotas de login (`/api/auth/*`), a guarda de todas as rotas `/api/*` (sessão, acesso e papel, pela tabela
+ * de access/policy.ts) e a proteção contra pedido forjado de outro site (CSRF). O cookie é `HttpOnly; SameSite=Lax; Path=/`; `Secure` sempre em
  * produção (`secureCookie`), e fora dela quando o pedido chegou por HTTPS (direto, ou pelo proxy de
  * confiança via `X-Forwarded-Proto`), para http://127.0.0.1 seguir funcionando em desenvolvimento.
  * O limite de tamanho do corpo fica antes de tudo isto (body-limit.ts, em createApp).
@@ -8,9 +8,13 @@
 
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import type { AccessErrorResponse, AccessInfo } from "../access/contract.ts";
+import { allows, levelFor } from "../access/policy.ts";
+import type { AccessService } from "../access/service.ts";
 import { clientIp } from "../rate-limit.ts";
 import { normalizeEmail } from "./email.ts";
 import { type AuthService, CODE_TTL_MS } from "./service.ts";
+import { StorageFullError } from "./store.ts";
 
 export const SESSION_COOKIE = "busu_session";
 /**
@@ -22,6 +26,8 @@ export const DEV_LOGIN_COOKIE = "busu_login";
 
 export interface AuthRouteOptions {
   service: AuthService;
+  /** Quem tem acesso e com que papel: consultado a cada pedido, não só no login. */
+  access: AccessService;
   /** Acredita em `X-Forwarded-For`/`-Proto`/`-Host` (só atrás de um proxy de confiança). */
   trustProxy?: boolean;
   /** Cookie sempre `Secure`, sem olhar o pedido (produção). */
@@ -36,8 +42,12 @@ declare module "hono" {
   }
 }
 
-export interface AuthErrorResponse {
-  error: string;
+export type AuthErrorResponse = AccessErrorResponse;
+
+/** Resposta do código certo e de `GET /api/auth/me`. */
+export interface SessionResponse {
+  email: string;
+  access: AccessInfo;
 }
 
 const firstOf = (header: string | undefined) => header?.split(",")[0]?.trim().toLowerCase() || undefined;
@@ -82,7 +92,7 @@ export function createCsrfGuard(trustProxy: boolean): MiddlewareHandler {
   };
 }
 
-async function readJsonBody(c: Context): Promise<Record<string, unknown> | null> {
+export async function readJsonBody(c: Context): Promise<Record<string, unknown> | null> {
   if (!(c.req.header("content-type") ?? "").toLowerCase().startsWith("application/json")) return null;
   try {
     const body: unknown = await c.req.json();
@@ -93,7 +103,7 @@ async function readJsonBody(c: Context): Promise<Record<string, unknown> | null>
 }
 
 export function registerAuth(app: Hono, options: AuthRouteOptions): void {
-  const { service } = options;
+  const { service, access } = options;
   const trustProxy = options.trustProxy === true;
   const secureOf = (c: Context) => options.secureCookie === true || isHttps(c, trustProxy);
   const ipOf = (c: Context) => clientIp(c, { trustProxy, ...(options.remoteAddress ? { remoteAddress: options.remoteAddress } : {}) });
@@ -120,20 +130,46 @@ export function registerAuth(app: Hono, options: AuthRouteOptions): void {
   });
   app.use("/api/*", createCsrfGuard(trustProxy));
 
+  /** 401; se a sessão acabou porque a pessoa perdeu o acesso (e ele não voltou), a resposta diz. */
+  const unauthorized = async (c: Context, token: string | undefined) => {
+    const lost = await service.lostAccessOf(token);
+    if (lost !== null && (await access.standing(lost)) === null) {
+      return c.json<AuthErrorResponse>({ error: "Seu acesso ao Busu foi removido.", reason: "access_removed" }, 401);
+    }
+    return c.json<AuthErrorResponse>({ error: "Entre para continuar." }, 401);
+  };
+
+  // a guarda vem antes de qualquer rota de /api/*: o que a tabela não conhece exige acesso
+  app.use("/api/*", async (c, next) => {
+    const level = levelFor(c.req.method, c.req.path);
+    if (level === "public") return next();
+    const token = getCookie(c, SESSION_COOKIE);
+    const session = await service.authenticate(token);
+    if (!session || !token) return unauthorized(c, token);
+    const standing = await access.standing(session.email);
+    if (!allows(level, standing)) {
+      return standing === null
+        ? c.json<AuthErrorResponse>({ error: "Seu acesso ainda não está liberado.", reason: "no_access" }, 403)
+        : c.json<AuthErrorResponse>({ error: "Esta área não está disponível para a sua conta.", reason: "forbidden" }, 403);
+    }
+    if (session.renewed) issueCookie(c, token, session.expiresInMs);
+    c.set("accountEmail", session.email);
+    return next();
+  });
+
   app.post("/api/auth/request", async (c) => {
     const email = normalizeEmail((await readJsonBody(c))?.["email"]);
     if (!email) return c.json<AuthErrorResponse>({ error: "Digite um e-mail válido." }, 400);
     const result = await service.requestCode(email, ipOf(c), getCookie(c, loginCookieOf(c)));
-    if (result.ok) {
-      setCookie(c, loginCookieOf(c), result.challenge, { ...loginCookieOptions(c), maxAge: CODE_TTL_MS / 1000 });
-      return c.json({ ok: true });
+    if (!result.ok && result.reason === "unavailable") {
+      return c.json<AuthErrorResponse>({ error: "Login indisponível: envio de e-mail não configurado." }, 503);
     }
-    // as recusas não trocam o cookie: um código que já chegou continua valendo
+    // numa recusa, o valor é o que o navegador já tinha (um código que chegou continua valendo) ou um novo,
+    // igual para todos: ver a reserva dos operators em service.ts
+    setCookie(c, loginCookieOf(c), result.challenge, { ...loginCookieOptions(c), maxAge: CODE_TTL_MS / 1000 });
+    if (result.ok) return c.json({ ok: true });
     if (result.reason === "exhausted") {
       return c.json<AuthErrorResponse>({ error: "Não conseguimos enviar códigos agora. Tente mais tarde." }, 503);
-    }
-    if (result.reason === "unavailable") {
-      return c.json<AuthErrorResponse>({ error: "Login indisponível: envio de e-mail não configurado." }, 503);
     }
     c.header("Retry-After", String(result.retryAfterS));
     return c.json({ error: "Muitos pedidos de código. Espere um pouco e tente de novo.", retryAfterS: result.retryAfterS }, 429);
@@ -146,11 +182,29 @@ export function registerAuth(app: Hono, options: AuthRouteOptions): void {
     if (!email || !/^\d{6}$/.test(code)) {
       return c.json<AuthErrorResponse>({ error: "Digite os 6 números do código." }, 400);
     }
-    const result = await service.verifyCode(email, code, ipOf(c), getCookie(c, loginCookieOf(c)));
+    let result: Awaited<ReturnType<AuthService["verifyCode"]>>;
+    try {
+      result = await service.verifyCode(email, code, ipOf(c), getCookie(c, loginCookieOf(c)));
+    } catch (error) {
+      if (!(error instanceof StorageFullError)) throw error;
+      return c.json<AuthErrorResponse>(
+        { error: "O código está certo, mas não há espaço para guardar pedidos novos agora. Tente mais tarde.", reason: "storage_full" },
+        507,
+      );
+    }
     if (result.ok) {
       issueCookie(c, result.token, result.expiresInMs);
       deleteCookie(c, loginCookieOf(c), loginCookieOptions(c));
-      return c.json({ email: result.email });
+      return c.json<SessionResponse>({ email: result.email, access: await access.info(result.email) });
+    }
+    if (result.reason === "queue_full") {
+      return c.json<AuthErrorResponse>(
+        {
+          error: "O código está certo, mas a fila de pedidos está cheia agora. Seu pedido não foi guardado; tente de novo em alguns dias.",
+          reason: "queue_full",
+        },
+        409,
+      );
     }
     if (result.reason === "limited") {
       c.header("Retry-After", String(result.retryAfterS));
@@ -165,9 +219,12 @@ export function registerAuth(app: Hono, options: AuthRouteOptions): void {
   app.get("/api/auth/me", async (c) => {
     const token = getCookie(c, SESSION_COOKIE);
     const session = await service.authenticate(token);
-    if (!session || !token) return c.json<AuthErrorResponse>({ error: "Entre para continuar." }, 401);
+    if (!session || !token) return unauthorized(c, token);
     issueCookie(c, token, session.expiresInMs); // abrir o app renova também a validade do cookie
-    return c.json({ email: session.email });
+    await access.refresh(session.email).catch((error: unknown) => {
+      if (!(error instanceof StorageFullError)) throw error; // sem espaço, a pessoa segue na fila
+    });
+    return c.json<SessionResponse>({ email: session.email, access: await access.info(session.email) });
   });
 
   app.post("/api/auth/logout", async (c) => {
@@ -176,14 +233,13 @@ export function registerAuth(app: Hono, options: AuthRouteOptions): void {
     return c.json({ ok: true });
   });
 
-  // daqui para baixo, tudo em /api/* exige sessão
-  app.use("/api/*", async (c, next) => {
-    if (c.req.path.startsWith("/api/auth/")) return next();
-    const token = getCookie(c, SESSION_COOKIE);
-    const session = await service.authenticate(token);
-    if (!session || !token) return c.json<AuthErrorResponse>({ error: "Entre para continuar." }, 401);
-    if (session.renewed) issueCookie(c, token, session.expiresInMs);
-    c.set("accountEmail", session.email);
-    return next();
+  app.post("/api/auth/logout-all", async (c) => {
+    try {
+      await service.endSessions(c.get("accountEmail"));
+    } catch {
+      return c.json<AuthErrorResponse>({ error: "Não deu para encerrar as sessões agora. Tente de novo." }, 503);
+    }
+    clearCookie(c);
+    return c.json({ ok: true });
   });
 }

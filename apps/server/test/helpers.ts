@@ -1,6 +1,16 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import type { AccessService } from "../src/access/service.ts";
 import type { FetchLike } from "../src/source/mobilibus/http-client.ts";
+
+/** Todo mundo com sessão é member: para os testes que não são sobre o acesso. */
+export const everyoneIn = {
+  standing: async () => "member",
+  info: async () => ({ status: "active", role: "member" }),
+  refresh: async () => undefined,
+} as unknown as AccessService;
+
+export const MEMBER_INFO = { status: "active", role: "member" };
 
 const FIXTURES = fileURLToPath(new URL("./fixtures/mobilibus/", import.meta.url));
 

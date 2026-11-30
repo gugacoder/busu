@@ -3,7 +3,7 @@
  * um teto para a pasta inteira. No teto, só passa a gravação que não aumenta o uso; ler funciona sempre.
  */
 
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { type DocStore, StorageFullError } from "./store.ts";
 
@@ -28,6 +28,17 @@ async function sizeOf(file: string): Promise<number> {
     return onDisk((await stat(file)).size);
   } catch {
     return 0;
+  }
+}
+
+/** Firma a troca de nome no disco. O Windows não deixa abrir uma pasta para isto: lá, vale o rename. */
+async function syncDirectory(directory: string): Promise<void> {
+  if (process.platform === "win32") return;
+  const handle = await open(directory, "r");
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
   }
 }
 
@@ -68,7 +79,21 @@ export function createFileDocStore(directory: string, options: FileDocStoreOptio
         return undefined;
       }
     },
-    write(name, value) {
+    async readStrict(name) {
+      let text: string;
+      try {
+        text = await readFile(join(directory, fileNameFor(name)), "utf8");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+        throw error;
+      }
+      try {
+        return JSON.parse(text) as unknown;
+      } catch {
+        throw new Error(`o arquivo ${fileNameFor(name)} está estragado`);
+      }
+    },
+    write(name, value, { force = false } = {}) {
       const file = join(directory, fileNameFor(name));
       const text = JSON.stringify(value);
       const run = async () => {
@@ -79,7 +104,7 @@ export function createFileDocStore(directory: string, options: FileDocStoreOptio
           if (after > before) {
             const used = await usage();
             const next = used - before + after;
-            if (next > maxBytes && !alwaysWrite.has(name)) {
+            if (next > maxBytes && !force && !alwaysWrite.has(name)) {
               alert("refused", used);
               throw new StorageFullError();
             }
@@ -88,8 +113,15 @@ export function createFileDocStore(directory: string, options: FileDocStoreOptio
         }
         const tmp = `${file}.${process.pid}.${++seq}.tmp`;
         try {
-          await writeFile(tmp, text, { encoding: "utf8", mode: 0o600 });
+          const handle = await open(tmp, "w", 0o600);
+          try {
+            await handle.writeFile(text, "utf8");
+            await handle.sync(); // no disco antes de tomar o lugar do anterior
+          } finally {
+            await handle.close();
+          }
           await rename(tmp, file);
+          await syncDirectory(directory);
         } catch (error) {
           await rm(tmp, { force: true }).catch(() => undefined);
           throw error;

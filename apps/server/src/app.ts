@@ -1,6 +1,7 @@
 import { Hono } from "hono";
+import { registerAccessRoutes } from "./access/route.ts";
 import { type AccountService, registerAccountRoutes } from "./account/route.ts";
-import { createAccountLimit, GEOCODE_ACCOUNT_LIMIT, JOURNEYS_ACCOUNT_LIMIT } from "./account-limit.ts";
+import { ACCESS_ACCOUNT_LIMIT, createAccountLimit, GEOCODE_ACCOUNT_LIMIT, JOURNEYS_ACCOUNT_LIMIT, PEOPLE_ACCOUNT_LIMIT } from "./account-limit.ts";
 import { type AuthRouteOptions, registerAuth } from "./auth/route.ts";
 import { createApiBodyLimit } from "./body-limit.ts";
 import { registerGeocodeRoute } from "./geocode/route.ts";
@@ -21,8 +22,8 @@ export interface AppOptions {
   /** Per-IP limit on `/api/*`; without it there is no limit (`/health` and the front are never limited). */
   rateLimit?: RateLimitOptions;
   /**
-   * Login por e-mail com código. Com ele, toda rota `/api/*` exige sessão (401), menos `/api/auth/*`;
-   * `/health` e o front seguem públicos. Sem ele (testes das rotas de dados), não há login.
+   * Login por e-mail com código e acesso por aprovação. Com ele, cada rota `/api/*` segue a tabela de
+   * access/policy.ts (fora dela, exige acesso); `/health` e o front seguem públicos. Sem ele (testes das rotas de dados), não há login.
    */
   auth?: AuthRouteOptions;
   /** Dados por conta (`/api/account`); só existe com `auth`. */
@@ -38,6 +39,11 @@ export function createApp(options: AppOptions = {}): Hono {
   app.use("/api/*", createApiBodyLimit());
   if (options.auth) {
     registerAuth(app, options.auth);
+    for (const path of ["/api/access/*", "/api/invites", "/api/invites/*"]) {
+      app.use(path, createAccountLimit(ACCESS_ACCOUNT_LIMIT));
+    }
+    app.use("/api/people/*", createAccountLimit(PEOPLE_ACCOUNT_LIMIT));
+    registerAccessRoutes(app, options.auth.access, options.auth.service);
     if (options.accounts) registerAccountRoutes(app, options.accounts);
   }
   app.use("/api/journeys", createAccountLimit(JOURNEYS_ACCOUNT_LIMIT));

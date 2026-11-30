@@ -11,6 +11,10 @@ export interface AccountLimitOptions {
 
 export const JOURNEYS_ACCOUNT_LIMIT: AccountLimitOptions = { perMinute: 60, concurrent: 10 };
 export const GEOCODE_ACCOUNT_LIMIT: AccountLimitOptions = { perMinute: 30, concurrent: 3 };
+/** A própria situação e os convites de member. Uma conta que entra e sai da fila sem parar esbarra aqui. */
+export const ACCESS_ACCOUNT_LIMIT: AccountLimitOptions = { perMinute: 20, concurrent: 5 };
+/** "Pessoas": cada ação recarrega o resumo e a lista. */
+export const PEOPLE_ACCOUNT_LIMIT: AccountLimitOptions = { perMinute: 90, concurrent: 6 };
 
 export function createAccountLimit(options: AccountLimitOptions): MiddlewareHandler {
   const perMinute = createQuota({ limit: options.perMinute, windowMs: 60_000, now: options.now ?? Date.now });

@@ -4,7 +4,9 @@
  *   vai num cookie. Pedidos e erros de outra pessoa não mexem no código de ninguém, e não há bloqueio
  *   por e-mail;
  * - nem o código nem o desafio são guardados: só os hashes, em memória, por 10 minutos e 3 tentativas;
- * - os envios têm cota por rede, por rede + caixa, por caixa e no total (hora e dia);
+ * - os envios têm cota por rede, por rede + caixa, por caixa e no total (hora e dia); os operators têm uma
+ *   reserva pequena além delas, que não aparece em nenhuma resposta;
+ * - pedir código é igual para todos: quem tem acesso só é decidido depois do código certo (`admit`);
  * - a sessão é um token aleatório; no servidor fica só o hash dele, num documento durável;
  * - cada uso da sessão empurra a validade para a frente (renovação deslizante), mas nunca além do
  *   teto absoluto contado da criação (1 ano por padrão).
@@ -53,6 +55,13 @@ export interface AuthLimits {
   /** Envios no total. */
   codesPerHour: number;
   codesPerDay: number;
+  /**
+   * A reserva de cada operator, usada só quando algum limite de pedido ou de envio acima recusaria: por hora
+   * e por dia, somando todas as redes, e por hora a partir da mesma rede. Não gasta as cotas comuns.
+   */
+  reservePerHour: number;
+  reservePerDay: number;
+  reservePerNetPerHour: number;
 }
 
 export const DEFAULT_AUTH_LIMITS: AuthLimits = {
@@ -68,14 +77,19 @@ export const DEFAULT_AUTH_LIMITS: AuthLimits = {
   mailboxPerDay: 10,
   codesPerHour: 30,
   codesPerDay: 500,
+  reservePerHour: 2,
+  reservePerDay: 6,
+  reservePerNetPerHour: 1,
 };
 
 export interface AuthServiceOptions {
   store: DocStore;
   /** `null`: envio de e-mail não configurado; o pedido de código responde "indisponível". */
-  mailer: Mailer | null;
-  /** Quem pode entrar (já em minúsculas). Vazia ou ausente: qualquer e-mail. */
-  allowedEmails?: readonly string[];
+  mailer: Pick<Mailer, "sendLoginCode"> | null;
+  /** Chamada depois do código certo, antes de criar a sessão. `false`: a fila de acesso está cheia. */
+  admit?: (email: string) => Promise<boolean>;
+  /** Quem tem a reserva de códigos. Consultada igual para todo e-mail; a resposta nunca diz o resultado. */
+  isOperator?: (email: string) => Promise<boolean>;
   sessionTtlMs?: number;
   /** Teto absoluto da sessão desde a criação (padrão 1 ano). */
   sessionMaxMs?: number;
@@ -89,13 +103,18 @@ export type RequestCodeResult =
   | { ok: true; challenge: string }
   /** Envio de e-mail não configurado. */
   | { ok: false; reason: "unavailable" }
-  /** O total de envios acabou (só com cadastro aberto; com lista, a resposta é `ok`). */
-  | { ok: false; reason: "exhausted" }
-  | { ok: false; reason: "limited"; retryAfterS: number };
+  /**
+   * O total de envios acabou, ou uma cota. `challenge` vem sempre: o que o navegador já tinha (um código que
+   * chegou continua valendo) ou um novo. É ele que deixa a reserva dos operators valer sem aparecer na resposta.
+   */
+  | { ok: false; reason: "exhausted"; challenge: string }
+  | { ok: false; reason: "limited"; retryAfterS: number; challenge: string };
 
 export type VerifyResult =
   | { ok: true; email: string; token: string; expiresInMs: number }
   | { ok: false; reason: "invalid" }
+  /** O código estava certo, mas a pessoa não tem acesso e a fila está cheia: nenhuma sessão é criada. */
+  | { ok: false; reason: "queue_full" }
   | { ok: false; reason: "limited"; retryAfterS: number };
 
 export interface SessionInfo {
@@ -114,16 +133,15 @@ export interface AuthService {
   /** Quem é o dono do token, se a sessão vale. Cada chamada estende a validade. */
   authenticate(token: string | undefined): Promise<SessionInfo | null>;
   logout(token: string | undefined): Promise<void>;
+  /**
+   * Encerra todas as sessões de uma conta, inclusive a atual. Lança se não conseguiu gravar. `lostAccess`:
+   * elas deixam uma marca, para `lostAccessOf` reconhecer o aparelho depois.
+   */
+  endSessions(email: string, options?: { lostAccess?: boolean }): Promise<void>;
+  /** De quem era esta sessão, se ela foi encerrada com a marca de perda de acesso. */
+  lostAccessOf(token: string | undefined): Promise<string | null>;
   /** Espera as gravações pendentes (testes e desligamento). */
   flush(): Promise<void>;
-}
-
-/** "a@example.com, B@example.com" → ["a@example.com", "b@example.com"]. */
-export function parseAllowedEmails(raw: string | undefined): string[] {
-  return (raw ?? "")
-    .split(",")
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean);
 }
 
 interface PendingCode {
@@ -139,9 +157,13 @@ interface SessionRecord {
   createdAt: number;
   lastUsedAt: number;
   expiresAt: number;
+  /** Encerrada porque a pessoa perdeu o acesso: não vale mais, só serve para avisar o aparelho. */
+  lostAccess?: true;
 }
 
 export const SESSIONS_DOC = "sessions";
+/** Por conta; a menos usada sai. */
+export const MAX_SESSIONS_PER_ACCOUNT = 10;
 /** A validade em disco só é regravada depois deste tempo desde a última gravação (em memória vale sempre). */
 const PERSIST_EVERY_MS = 60 * 60_000;
 const MAX_TRACKED = 10_000;
@@ -199,6 +221,36 @@ const CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/;
 /** O desafio como veio do cookie, ou "" se não tem o formato de um (e então não corresponde a nada). */
 const cleanChallenge = (value: string | undefined) => (value !== undefined && CHALLENGE_RE.test(value) ? value : "");
 
+function isSession(v: unknown): v is SessionRecord {
+  const s = v as Partial<SessionRecord> | null;
+  return (
+    typeof s === "object" &&
+    s !== null &&
+    typeof s.email === "string" &&
+    typeof s.createdAt === "number" &&
+    typeof s.lastUsedAt === "number" &&
+    typeof s.expiresAt === "number"
+  );
+}
+
+/** As sessões guardadas, ou um erro se o arquivo está estragado (nunca "nenhuma" por engano). */
+async function readSessions(store: DocStore): Promise<[string, SessionRecord][]> {
+  const doc = await store.readStrict(SESSIONS_DOC);
+  if (doc === undefined) return [];
+  const stored = (doc as { sessions?: unknown } | null)?.sessions;
+  const all = typeof stored === "object" && stored !== null ? Object.entries(stored) : null;
+  if (!all?.every((entry): entry is [string, SessionRecord] => isSession(entry[1]))) {
+    throw new Error("o arquivo de sessões (sessions.json) está fora do formato");
+  }
+  return all;
+}
+
+/** De quem são as sessões que ainda valem, da mais antiga à mais nova (para a primeira fila de acesso). */
+export async function sessionEmails(store: DocStore, now: number, sessionMaxMs = DEFAULT_SESSION_MAX_MS): Promise<string[]> {
+  const valid = (await readSessions(store)).filter(([, s]) => s.expiresAt > now && s.createdAt + sessionMaxMs > now);
+  return [...new Set(valid.sort(([, a], [, b]) => a.createdAt - b.createdAt).map(([, s]) => s.email))];
+}
+
 export function createAuthService(options: AuthServiceOptions): AuthService {
   const now = options.now ?? Date.now;
   const log = options.log ?? console.warn;
@@ -207,8 +259,6 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
   const sessionMaxMs = options.sessionMaxMs && options.sessionMaxMs > 0 ? options.sessionMaxMs : DEFAULT_SESSION_MAX_MS;
   /** A validade nova de uma sessão usada em `t`: deslizante, mas nunca além do teto desde a criação. */
   const expiryFor = (createdAt: number, t: number) => Math.min(t + sessionTtlMs, createdAt + sessionMaxMs);
-  const allowed = new Set((options.allowedEmails ?? []).map((e) => e.toLowerCase()));
-  const isAllowed = (email: string) => allowed.size === 0 || allowed.has(email);
 
   /** Códigos à espera, por sha256(desafio). A ordem do Map é a ordem de vencimento. */
   const pending = new Map<string, PendingCode>();
@@ -242,21 +292,16 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
   const sessions = new Map<string, SessionRecord>();
   const persistedAt = new Map<string, number>();
   let loaded: Promise<void> | null = null;
+  /** A última gravação pedida, e a que ainda não começou (quem chega depois pega carona nela). */
   let writing: Promise<void> = Promise.resolve();
+  let queued: Promise<void> | null = null;
 
   function load(): Promise<void> {
     loaded ??= (async () => {
-      const doc = (await options.store.read(SESSIONS_DOC)) as { sessions?: Record<string, SessionRecord> } | undefined;
+      const stored = await readSessions(options.store);
       const t = now();
-      for (const [id, s] of Object.entries(doc?.sessions ?? {})) {
-        if (
-          s &&
-          typeof s.email === "string" &&
-          typeof s.expiresAt === "number" &&
-          typeof s.createdAt === "number" &&
-          s.expiresAt > t &&
-          s.createdAt + sessionMaxMs > t
-        ) {
+      for (const [id, s] of stored) {
+        if (s.expiresAt > t && s.createdAt + sessionMaxMs > t) {
           sessions.set(id, s);
           persistedAt.set(id, s.lastUsedAt);
         }
@@ -265,7 +310,8 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
     return loaded;
   }
 
-  function persist(): Promise<void> {
+  async function writeSessions(): Promise<void> {
+    queued = null; // daqui em diante, uma mudança nova precisa de outra gravação
     const t = now();
     for (const [id, s] of sessions) {
       if (s.expiresAt <= t || s.createdAt + sessionMaxMs <= t) {
@@ -273,37 +319,100 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         persistedAt.delete(id);
       } else persistedAt.set(id, s.lastUsedAt);
     }
-    const snapshot = { version: 1, sessions: Object.fromEntries(sessions) };
-    writing = writing
-      .then(() => options.store.write(SESSIONS_DOC, snapshot))
-      .catch((error: unknown) => log(`sessões: não consegui gravar (${error instanceof Error ? error.message : String(error)})`));
-    return writing;
+    try {
+      await options.store.write(SESSIONS_DOC, { version: 1, sessions: Object.fromEntries(sessions) });
+    } catch (error) {
+      log(`sessões: não consegui gravar (${error instanceof Error ? error.message : String(error)})`);
+      throw error;
+    }
+  }
+
+  /**
+   * Grava as sessões. Só há uma gravação à espera por vez, e ela leva o estado do momento em que começa:
+   * quem espera por ela sabe que a sua mudança foi junto. Rejeita se não gravou.
+   */
+  function persist(): Promise<void> {
+    if (queued) return queued;
+    queued = writing = writing.then(writeSessions, writeSessions);
+    return queued;
+  }
+  /** Para o que não depende de ter gravado: a falha já foi para o registro. */
+  const persistQuietly = () => persist().catch(() => undefined);
+
+  const forgetSession = (id: string) => {
+    sessions.delete(id);
+    persistedAt.delete(id);
+  };
+  const sessionsOf = (email: string) => [...sessions].filter(([, s]) => s.email === email);
+
+  /** Abre espaço para mais uma: saem as já encerradas e, depois, as menos usadas. */
+  function makeRoom(email: string): void {
+    const own = sessionsOf(email).sort(
+      ([, a], [, b]) => Number(!a.lostAccess) - Number(!b.lostAccess) || a.lastUsedAt - b.lastUsedAt,
+    );
+    for (const [id] of own.slice(0, Math.max(0, own.length - MAX_SESSIONS_PER_ACCOUNT + 1))) forgetSession(id);
+  }
+
+  /* ---------- o envio, e a reserva de códigos dos operators ---------- */
+
+  const reserveByOperator = [quota(limits.reservePerHour, HOUR_MS), quota(limits.reservePerDay, DAY_MS)];
+  const reserveByNet = quota(limits.reservePerNetPerHour, HOUR_MS);
+
+  function sendCode(id: string, email: string, hash: string, code: string, t: number): void {
+    pending.delete(id); // volta para o fim: a ordem do Map é a de vencimento
+    pending.set(id, { email, hash, expiresAt: t + CODE_TTL_MS, attempts: 0 });
+    // sem esperar o envio: o tempo de resposta não diz nada
+    void options.mailer!.sendLoginCode(email, code).catch((error: unknown) => {
+      log(`e-mail de login: falhou para ${maskEmail(email)} (${error instanceof Error ? error.message : String(error)})`);
+    });
   }
 
   return {
     sessionTtlMs,
 
     async requestCode(email, ip, previous) {
-      // o mesmo para qualquer e-mail, antes de olhar a lista: a resposta não diz quem pode entrar
       if (!options.mailer) return { ok: false, reason: "unavailable" };
       const { net, wide } = networkKeys(ip);
       const tooMany = requestsByNet.hit(net, limits.requestsPerNet);
-      if (tooMany) return { ok: false, reason: "limited", retryAfterS: tooMany };
 
-      // tudo o que precisa de `await` vem antes; e é feito igual para quem está e quem não está na lista
+      // tudo o que precisa de `await` vem antes, e é feito igual para todos: com ou sem papel, aceito ou recusado
       const mailbox = mailboxKey(email);
       const code = randomCode();
       const challenge = randomToken();
-      const [id, hash, previousId] = await Promise.all([
+      /** O desafio que fica no navegador numa recusa: o que ele já tem, ou o novo. */
+      const kept = cleanChallenge(previous) || challenge;
+      const [id, hash, previousId, keptId, keptHash, operator] = await Promise.all([
         sha256Hex(challenge),
         codeHash(challenge, email, code),
         sha256Hex(cleanChallenge(previous)),
+        sha256Hex(kept),
+        codeHash(kept, email, code),
+        options.isOperator?.(email) ?? false,
       ]);
 
       // daqui em diante, conferir e gastar sem `await` no meio: pedidos em paralelo não passam dos limites
       const t = now();
-      const open = allowed.size === 0;
-      if (open && !totalHasRoom(t)) return { ok: false, reason: "exhausted" };
+      /**
+       * A resposta da recusa é a mesma para todos. Para um operator, se este navegador não tem um código que
+       * ainda vale, a reserva manda um, preso ao desafio que vai nessa resposta. Nada aqui mexe nas cotas
+       * comuns, para não aparecer nas respostas seguintes.
+       */
+      const spendReserve = () => {
+        if (!operator || (pending.get(keptId)?.expiresAt ?? 0) > t) return;
+        const netKey = `${net} ${email}`;
+        if (reserveByNet.wait(netKey) > 0 || reserveByOperator.some((q) => q.wait(email) > 0)) return;
+        reserveByNet.take(netKey);
+        for (const q of reserveByOperator) q.take(email);
+        sendCode(keptId, email, keptHash, code, t);
+      };
+      if (tooMany) {
+        spendReserve();
+        return { ok: false, reason: "limited", retryAfterS: tooMany, challenge: kept };
+      }
+      if (!totalHasRoom(t)) {
+        spendReserve();
+        return { ok: false, reason: "exhausted", challenge: kept };
+      }
       for (const [key, entry] of pending) {
         if (entry.expiresAt > t) break;
         pending.delete(key);
@@ -316,21 +425,16 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         ...byMailbox.map((q): [Quota, string] => [q, mailbox]),
       ];
       const wait = Math.max(oldest ? Math.ceil((oldest.expiresAt - t) / 1000) : 0, ...spend.map(([q, key]) => q.wait(key)));
-      if (wait > 0) return { ok: false, reason: "limited", retryAfterS: wait };
+      if (wait > 0) {
+        spendReserve();
+        return { ok: false, reason: "limited", retryAfterS: wait, challenge: kept };
+      }
       for (const [q, key] of spend) q.take(key);
+      for (const total of totals) total.take();
 
       // reenvio neste navegador para o mesmo e-mail: só o código dele deixa de valer
       if (pending.get(previousId)?.email === email) pending.delete(previousId);
-      // Com lista: quem está fora dela (ou quando o total acabou) recebe um desafio igual que não abre nada.
-      // Ele não é guardado: um desafio sem entrada responde o mesmo que um código errado.
-      if (open || (isAllowed(email) && totalHasRoom(t))) {
-        for (const total of totals) total.take();
-        pending.set(id, { email, hash, expiresAt: t + CODE_TTL_MS, attempts: 0 });
-        // sem esperar o envio: o tempo de resposta também não diz se o e-mail está na lista
-        void options.mailer.sendLoginCode(email, code).catch((error: unknown) => {
-          log(`e-mail de login: falhou para ${maskEmail(email)} (${error instanceof Error ? error.message : String(error)})`);
-        });
-      }
+      sendCode(id, email, hash, code, t);
       return { ok: true, challenge };
     },
 
@@ -353,10 +457,14 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       if (!usable || !matches) return { ok: false, reason: "invalid" };
 
       await load();
+      // só agora, com o código certo, o servidor olha quem é a pessoa
+      if (options.admit && !(await options.admit(email))) return { ok: false, reason: "queue_full" };
       const token = randomToken();
+      const sessionId = await sha256Hex(token);
       const expiresAt = expiryFor(t, t);
-      sessions.set(await sha256Hex(token), { email, createdAt: t, lastUsedAt: t, expiresAt });
-      await persist();
+      makeRoom(email);
+      sessions.set(sessionId, { email, createdAt: t, lastUsedAt: t, expiresAt });
+      await persistQuietly();
       return { ok: true, email, token, expiresInMs: expiresAt - t };
     },
 
@@ -365,18 +473,17 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       await load();
       const id = await sha256Hex(token);
       const session = sessions.get(id);
-      if (!session) return null;
+      if (!session || session.lostAccess) return null;
       const t = now();
       if (session.expiresAt <= t || session.createdAt + sessionMaxMs <= t) {
-        sessions.delete(id);
-        persistedAt.delete(id);
-        void persist();
+        forgetSession(id);
+        void persistQuietly();
         return null;
       }
       session.lastUsedAt = t;
       session.expiresAt = expiryFor(session.createdAt, t);
       const renewed = t - (persistedAt.get(id) ?? 0) >= PERSIST_EVERY_MS;
-      if (renewed) void persist();
+      if (renewed) void persistQuietly();
       return { email: session.email, renewed, expiresInMs: session.expiresAt - t };
     },
 
@@ -384,14 +491,38 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       if (!token) return;
       await load();
       const id = await sha256Hex(token);
-      if (sessions.delete(id)) {
-        persistedAt.delete(id);
+      if (!sessions.has(id)) return;
+      forgetSession(id);
+      await persistQuietly();
+    },
+
+    async endSessions(email, { lostAccess = false } = {}) {
+      await load();
+      const live = sessionsOf(email).filter(([, s]) => !s.lostAccess);
+      if (live.length === 0) return;
+      for (const [id, session] of live) {
+        if (lostAccess) sessions.set(id, { ...session, lostAccess: true });
+        else forgetSession(id);
+      }
+      try {
         await persist();
+      } catch (error) {
+        // sem gravar, elas voltariam num reinício: melhor continuarem valendo e a pessoa ver que falhou.
+        // Quem perdeu o acesso já está barrado pelo estado do acesso: ali a marca fica.
+        if (!lostAccess) for (const [id, session] of live) sessions.set(id, session);
+        throw error;
       }
     },
 
+    async lostAccessOf(token) {
+      if (!token || token.length > 200) return null;
+      await load();
+      const session = sessions.get(await sha256Hex(token));
+      return session?.lostAccess ? session.email : null;
+    },
+
     async flush() {
-      await writing;
+      await writing.catch(() => undefined);
     },
   };
 }
