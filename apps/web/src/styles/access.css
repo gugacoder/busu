@@ -237,6 +237,12 @@
   background: var(--surface);
   color: var(--text);
 }
+/* no alto contraste do sistema, a borda transparente aparece em todos: o sublinhado marca o escolhido */
+@media (forced-colors: active) {
+  .ppl-nav button[aria-current="page"] {
+    text-decoration: underline;
+  }
+}
 .ppl-n,
 .count-badge {
   font-variant-numeric: tabular-nums;

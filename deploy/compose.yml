@@ -24,10 +24,12 @@ services:
       RATE_LIMIT: "120"       # requests/minute per IP on /api/* (0 = off)
       NODE_OPTIONS: "--max-old-space-size=192"
       # Login by e-mail code. Values come from <stack>/.env (or the shell); none is written here.
-      # Image runs with NODE_ENV=production: with AUTH_ALLOWED_EMAILS empty the app REFUSES TO START,
-      # unless AUTH_OPEN_SIGNUP=1 (anyone may sign in, on purpose). AUTH_DEV_LOG_CODES=1 is refused too.
-      AUTH_ALLOWED_EMAILS: ${AUTH_ALLOWED_EMAILS:-}        # comma-separated; set it in .env (empty = refuse to start)
-      AUTH_OPEN_SIGNUP: ${AUTH_OPEN_SIGNUP:-}              # "1" = accept an empty list (any e-mail may sign in)
+      # Image runs with NODE_ENV=production: without OPERATOR_EMAIL or PUBLIC_URL the app REFUSES TO START.
+      # AUTH_DEV_LOG_CODES=1 is refused too.
+      OPERATOR_EMAIL: ${OPERATOR_EMAIL:-}                  # who approves everyone else; required
+      PUBLIC_URL: ${PUBLIC_URL:-}                          # https address of the app, no path; used in e-mail links; required
+      ACCESS_KEY: ${ACCESS_KEY:-}                          # 32+ characters; empty = generated in /data/accounts/access.key
+      MAIL_MAX_NOTICES_PER_DAY: ${MAIL_MAX_NOTICES_PER_DAY:-}  # notices and invitations per 24 h; empty = 200
       AUTH_MAX_CODES_PER_HOUR: ${AUTH_MAX_CODES_PER_HOUR:-}  # codes sent per hour, all e-mails together; empty = 30
       AUTH_MAX_CODES_PER_DAY: ${AUTH_MAX_CODES_PER_DAY:-}    # same, per day; empty = 500 (lower it if the mailbox is shared or its quota is smaller)
       DATA_DIR_MAX_MB: ${DATA_DIR_MAX_MB:-}                  # cap for /data/accounts, in MB; empty = 500
